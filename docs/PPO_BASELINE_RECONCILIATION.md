@@ -79,3 +79,40 @@ To establish true, scientifically valid comparisons, both the original Version 1
 2. **On identical held-out scenarios**, Candidate V2 achieves **61.80% Top-1 match** versus Baseline V1's **25.84%**, representing a true, statistically significant 35.96% gain ($\chi^2 = 46.74, p < 10^{-11}$).
 3. **Residual conflict reduction is the most significant operational improvement**: Candidate V2 reduces residual conflicts by **86.2%** (from 10.08 down to 1.39) on held-out scenarios, and by **89.8%** on in-distribution scenarios.
 4. **Hard-constraint filtering is 100% effective**: In both models across all evaluation states, zero constraint violations occurred because candidates are filtered by the independent domain validator prior to policy ranking.
+
+---
+
+## 5. Post-hoc Correction (2026-12)
+
+Two measurement problems were found after this report was written. They do not
+change the direction of the result, but they change the numbers and one claim.
+
+1. **The held-out comparison was not made on identical states.** The evaluation
+   code ran each policy through its own rollout. After the first decision the
+   trajectories diverge, so the two policies were not scored on the same states
+   despite the wording above. A paired protocol now records one fixed set of
+   decision states with a driver policy and scores every policy on those exact
+   states. See `docs/PPO_TRAINING_AND_EVALUATION.md` section 4.2.
+
+2. **Offline evaluation could be silently truncated by feed freshness.** The
+   synthetic signalling feed used by the pipeline ages with wall-clock time. Long
+   runs exceeded the freshness TTL, after which the data-quality gate withheld
+   every recommendation. See
+   `docs/OFFLINE_EVALUATION_FEED_FRESHNESS_FIX.md`.
+
+Corrected paired comparison (baseline checkpoint as driver, 4 seeds, 6 held-out
+scenarios, 89 states):
+
+| Metric | Baseline V1 | Candidate V2 |
+|---|---:|---:|
+| Top-1 match | 26.97% | **43.82%** |
+| Mean regret | 17.191 | **16.933** |
+| Median regret | 6.000 | **5.000** |
+| Mean total delay | **95.06 min** | 109.24 min |
+| Mean residual conflicts | 10.08 | **5.03** |
+
+The candidate still reduces residual conflicts and improves top-1 and regret on
+identical states, but it accepts more raw delay. The earlier claims of
+"statistically significant" superiority and an 86% conflict reduction should be
+read as directionally correct but numerically superseded. The candidate is **not
+promoted**, because delay regressed by more than the 5% materiality threshold.

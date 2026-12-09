@@ -96,6 +96,22 @@ Measurements from `backend/ml/reports/baseline-v2.7_*.json` (run on 2026-11-25):
 
 ---
 
+## 5a. Post-Audit Correction: PPO Offline Evaluation Determinism
+
+The PPO row above (44 decisions on 6 held-out scenarios, 2 seeds) has the correct
+rollout size. A later audit found that offline evaluation could nevertheless
+return **zero** decisions when a long-running process let the synthetic feed age
+past its freshness TTL, so some runs were not reproducible. The defect and fix
+are documented in `docs/OFFLINE_EVALUATION_FEED_FRESHNESS_FIX.md`.
+
+The corrected benchmark on the same held-out set reports 44 decisions, top-1
+25.00%, mean regret 17.182 (`backend/ml/reports/v2_feedfix_ppo.json`). The small
+metric differences from the v2.7 row reflect code changes since that baseline,
+not a change in rollout size. The v2.7 baseline file remains unchanged for
+traceability.
+
+---
+
 ## 6. Current Limitations
 
 1. **Static Point Delays vs. Trend Dynamics:** Delays are calculated as static differences at `now`. There is no classification of delay progression (`INCREASING`, `DECREASING`, `STABLE`) or downstream knock-on window forecasting.

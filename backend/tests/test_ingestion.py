@@ -176,6 +176,47 @@ def test_feed_manager_health_and_circuit_breaker():
     assert res_health.circuit_breaker_open is False
 
 
+def test_refresh_synthetic_feeds_restores_freshness_without_touching_live_feeds():
+    mgr = OperationalFeedManager(stale_threshold_sec=5.0, degraded_threshold_sec=2.0)
+    aged = datetime.now(timezone.utc) - timedelta(minutes=10)
+    for feed in mgr._feeds.values():
+        feed["last_heartbeat_at"] = aged
+    assert mgr.get_feed_health("FEED-SIGNAL-01").status == "STALE"
+    assert mgr.get_feed_health("FEED-CRIS-COA-01").status == "STALE"
+
+    mgr.refresh_synthetic_feeds()
+
+    synthetic = mgr.get_feed_health("FEED-SIGNAL-01")
+    live = mgr.get_feed_health("FEED-CRIS-COA-01")
+    assert synthetic.status in {"HEALTHY", "DEGRADED"}
+    # Authorised external feed freshness gating must remain in force.
+    assert live.status == "STALE"
+
+
+def test_offline_evaluation_refreshes_synthetic_feed(monkeypatch):
+    """Regression: a long training run used to make evaluation return zero rows.
+
+    The synthetic feed aged past the data-quality TTL during training, so every
+    offline decision was withheld. Offline evaluation now refreshes only the
+    synthetic feed it produces itself.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    from app.ingestion.feed_manager import feed_manager
+
+    aged = datetime.now(timezone.utc) - timedelta(minutes=10)
+    feed_manager._feeds["FEED-SIGNAL-01"]["last_heartbeat_at"] = aged
+
+    from ml.train_ppo import _eligible_payload
+    from app.domain.state import initialise_state, advance
+
+    state = initialise_state("single_line_meet")
+    advance(state, 3)
+    prepared = _eligible_payload(state)
+    assert prepared is not None
+    assert len(prepared["eligible"]) >= 2
+
+
 def test_api_ingestion_endpoints(client, section_headers):
     # Test GET /status
     res = client.get("/api/v1/ingestion/status", headers=section_headers)

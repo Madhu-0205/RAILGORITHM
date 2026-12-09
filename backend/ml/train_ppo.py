@@ -46,6 +46,7 @@ from app.domain.ppo import (  # noqa: E402
 )
 from app.domain.scenarios import SCENARIOS  # noqa: E402  (validates catalogue import)
 from app.domain.state import advance, apply_action, initialise_state  # noqa: E402
+from app.ingestion.feed_manager import feed_manager  # noqa: E402
 
 # Training scenarios (Version 1.0 families). Held-out scenarios below are never
 # used for training or reward shaping, so evaluation measures unseen-scenario
@@ -106,6 +107,9 @@ class Transition:
 
 
 def _eligible_payload(state: dict) -> dict | None:
+    # Offline evaluation must not be gated by the wall-clock age of a synthetic
+    # feed that this process produces itself. See docs/REGRESSION.md.
+    feed_manager.refresh_synthetic_feeds()
     payload = generate_recommendation(
         state,
         horizon_min=HORIZON_MIN,
@@ -306,6 +310,109 @@ def ppo_update(
     return stats
 
 
+def _summarise_rows(
+    rows: list[dict],
+    *,
+    label: str,
+    skipped: int,
+    scenarios: list[str],
+    seeds: list[int],
+    inference_times: list[float],
+    violation_attempts: int,
+    rejected_candidates: int,
+    protocol_note: str,
+) -> dict:
+    if not rows:
+        return {
+            "label": label,
+            "protocol": protocol_note,
+            "decisions": 0,
+            "skipped": skipped,
+            "scenarios": scenarios,
+            "seeds": seeds,
+            "note": "No evaluable decisions were produced.",
+        }
+    policy_scores = np.asarray([row["policy_score"] for row in rows])
+    best_scores = np.asarray([row["best_score"] for row in rows])
+    baseline_scores = np.asarray([row["baseline_score"] for row in rows])
+    cpsat_rows = [row for row in rows if row["cpsat_score"] is not None]
+    cpsat_scores = np.asarray([row["cpsat_score"] for row in cpsat_rows])
+    cpsat_regrets = np.asarray(
+        [row["cpsat_score"] - row["best_score"] for row in cpsat_rows]
+    )
+    return {
+        "label": label,
+        "protocol": protocol_note,
+        "decisions": len(rows),
+        "skipped": skipped,
+        "scenarios": sorted({row["scenario"] for row in rows}),
+        "seeds": seeds,
+        "policy_top1_matches_measured_best_pct": round(
+            100 * sum(row["policy_top1_is_best"] for row in rows) / len(rows), 2
+        ),
+        "mean_regret_vs_best": round(float(np.mean(policy_scores - best_scores)), 3),
+        "median_regret_vs_best": round(
+            float(np.median(policy_scores - best_scores)), 3
+        ),
+        "baseline_mean_regret_vs_best": round(
+            float(np.mean(baseline_scores - best_scores)), 3
+        ),
+        "cpsat_mean_regret_vs_best": (
+            round(float(np.mean(cpsat_regrets)), 3) if len(cpsat_regrets) else None
+        ),
+        "mean_policy_score": round(float(np.mean(policy_scores)), 3),
+        "mean_baseline_score": round(float(np.mean(baseline_scores)), 3),
+        "mean_cpsat_score": (
+            round(float(np.mean(cpsat_scores)), 3) if len(cpsat_scores) else None
+        ),
+        "mean_policy_total_delay_min": round(
+            float(np.mean([row["policy_delay"] for row in rows])), 2
+        ),
+        "mean_policy_residual_conflicts": round(
+            float(np.mean([row["policy_residual"] for row in rows])), 2
+        ),
+        "mean_reward": round(float(np.mean([row["reward"] for row in rows])), 4),
+        "mean_eligible_candidates": round(
+            float(np.mean([row["eligible_candidates"] for row in rows])), 2
+        ),
+        "inference_time_ms_mean": round(float(np.mean(inference_times)), 4)
+        if inference_times
+        else None,
+        "inference_time_ms_p95": round(
+            float(np.percentile(inference_times, 95)), 4
+        )
+        if inference_times
+        else None,
+        "violation_attempts": violation_attempts,
+        "candidate_filter_rejections": rejected_candidates,
+        "per_scenario": {
+            scenario: {
+                "decisions": sum(1 for row in rows if row["scenario"] == scenario),
+                "top1_pct": round(
+                    100
+                    * sum(
+                        1
+                        for row in rows
+                        if row["scenario"] == scenario and row["policy_top1_is_best"]
+                    )
+                    / max(1, sum(1 for row in rows if row["scenario"] == scenario)),
+                    2,
+                ),
+            }
+            for scenario in sorted({row["scenario"] for row in rows})
+        },
+        "measurement_note": (
+            "All evaluation values are measured on synthetic cloned simulations. "
+            "Scores are weighted delay plus residual-conflict penalty; lower is better. "
+            "Regret is the chosen score minus the best measured eligible score at the "
+            "same state. Violation attempts are actions the policy selected that failed "
+            "the independent validator; candidates are filtered before ranking, so this "
+            "should be zero. Mean score fields are descriptive and the CP-SAT mean covers "
+            "only states where a CP-SAT candidate existed; compare regret instead."
+        ),
+    }
+
+
 def _evaluate_model(
     model: PolicyNet,
     *,
@@ -313,7 +420,7 @@ def _evaluate_model(
     scenarios: list[str],
     label: str,
 ) -> dict:
-    """Deterministic greedy evaluation of one policy on named scenarios/seeds."""
+    """Deterministic greedy evaluation of one policy driving its own rollout."""
     model.eval()
     rows: list[dict] = []
     skipped = 0
@@ -397,93 +504,174 @@ def _evaluate_model(
                         pass
                     advance(state, STEP_MINUTES)
     model.train()
-    if not rows:
-        return {
-            "label": label,
-            "decisions": 0,
-            "skipped": skipped,
-            "scenarios": scenarios,
-            "seeds": seeds,
-            "note": "No evaluable decisions were produced.",
-        }
-    policy_scores = np.asarray([row["policy_score"] for row in rows])
-    best_scores = np.asarray([row["best_score"] for row in rows])
-    baseline_scores = np.asarray([row["baseline_score"] for row in rows])
-    cpsat_rows = [row for row in rows if row["cpsat_score"] is not None]
-    cpsat_scores = np.asarray([row["cpsat_score"] for row in cpsat_rows])
-    cpsat_regrets = np.asarray(
-        [row["cpsat_score"] - row["best_score"] for row in cpsat_rows]
+    return _summarise_rows(
+        rows,
+        label=label,
+        skipped=skipped,
+        scenarios=scenarios,
+        seeds=seeds,
+        inference_times=inference_times,
+        violation_attempts=violation_attempts,
+        rejected_candidates=rejected_candidates,
+        protocol_note=(
+            "Independent rollout: this policy drives its own trajectory, so future "
+            "states can differ between policies."
+        ),
     )
+
+
+def _record_candidate(item: dict) -> dict:
     return {
-        "label": label,
-        "decisions": len(rows),
-        "skipped": skipped,
-        "scenarios": sorted({row["scenario"] for row in rows}),
-        "seeds": seeds,
-        "policy_top1_matches_measured_best_pct": round(
-            100 * sum(row["policy_top1_is_best"] for row in rows) / len(rows), 2
-        ),
-        "mean_regret_vs_best": round(float(np.mean(policy_scores - best_scores)), 3),
-        "median_regret_vs_best": round(
-            float(np.median(policy_scores - best_scores)), 3
-        ),
-        "baseline_mean_regret_vs_best": round(
-            float(np.mean(baseline_scores - best_scores)), 3
-        ),
-        "cpsat_mean_regret_vs_best": (
-            round(float(np.mean(cpsat_regrets)), 3) if len(cpsat_regrets) else None
-        ),
-        "mean_policy_score": round(float(np.mean(policy_scores)), 3),
-        "mean_baseline_score": round(float(np.mean(baseline_scores)), 3),
-        "mean_cpsat_score": (
-            round(float(np.mean(cpsat_scores)), 3) if len(cpsat_scores) else None
-        ),
-        "mean_policy_total_delay_min": round(
-            float(np.mean([row["policy_delay"] for row in rows])), 2
-        ),
-        "mean_policy_residual_conflicts": round(
-            float(np.mean([row["policy_residual"] for row in rows])), 2
-        ),
-        "mean_reward": round(float(np.mean([row["reward"] for row in rows])), 4),
-        "mean_eligible_candidates": round(
-            float(np.mean([row["eligible_candidates"] for row in rows])), 2
-        ),
-        "inference_time_ms_mean": round(float(np.mean(inference_times)), 4)
-        if inference_times
-        else None,
-        "inference_time_ms_p95": round(
-            float(np.percentile(inference_times, 95)), 4
-        )
-        if inference_times
-        else None,
-        "violation_attempts": violation_attempts,
-        "candidate_filter_rejections": rejected_candidates,
-        "per_scenario": {
-            scenario: {
-                "decisions": sum(1 for row in rows if row["scenario"] == scenario),
-                "top1_pct": round(
-                    100
-                    * sum(
-                        1
-                        for row in rows
-                        if row["scenario"] == scenario and row["policy_top1_is_best"]
-                    )
-                    / max(1, sum(1 for row in rows if row["scenario"] == scenario)),
-                    2,
-                ),
-            }
-            for scenario in sorted({row["scenario"] for row in rows})
-        },
-        "measurement_note": (
-            "All evaluation values are measured on synthetic cloned simulations. "
-            "Scores are weighted delay plus residual-conflict penalty; lower is better. "
-            "Regret is the chosen score minus the best measured eligible score at the "
-            "same state. Violation attempts are actions the policy selected that failed "
-            "the independent validator; candidates are filtered before ranking, so this "
-            "should be zero. Mean score fields are descriptive and the CP-SAT mean covers "
-            "only states where a CP-SAT candidate existed; compare regret instead."
-        ),
+        "candidate_id": item["candidate_id"],
+        "score": float(item["score"]),
+        "source": item["source"],
+        "action_type": item["action"].get("type"),
+        "total_delay_min": float(item["expected_outcome"]["total_delay_min"] or 0),
+        "residual": len(item["expected_outcome"]["residual_conflicts"]),
     }
+
+
+def _record_rollout(
+    *, driver: PolicyNet | None, seeds: list[int], scenarios: list[str]
+) -> tuple[list[dict], int, int]:
+    """Record decision states from a driver policy.
+
+    The same records are then used to score every policy, so the comparison is
+    made on identical states. Using the reference checkpoint as the driver
+    keeps the evaluation distribution close to the deployed baseline.
+    """
+    records: list[dict] = []
+    skipped = 0
+    rejected_candidates = 0
+    if driver is not None:
+        driver.eval()
+    with torch.no_grad():
+        for scenario in scenarios:
+            for seed in seeds:
+                state = initialise_state(scenario, seed_override=seed)
+                advance(state, 5 + (seed % 10))
+                for _ in range(STEPS_PER_EPISODE):
+                    if state["status"] != "RUNNING":
+                        break
+                    prepared = _eligible_payload(state)
+                    if prepared is None:
+                        skipped += 1
+                        advance(state, STEP_MINUTES)
+                        continue
+                    eligible = prepared["eligible"]
+                    payload = prepared["payload"]
+                    rejected_candidates += sum(
+                        1 for item in payload["alternatives"] if not item["eligible"]
+                    )
+                    candidates = _candidate_dicts(eligible)
+                    global_vector, candidate_matrix = build_features(
+                        state, payload["conflicts"], candidates
+                    )
+                    baseline_choice = baseline_rank(candidates)[0]["id"]
+                    if driver is not None:
+                        logits, _ = driver(
+                            torch.from_numpy(global_vector),
+                            torch.from_numpy(candidate_matrix),
+                        )
+                        chosen = eligible[int(torch.argmax(logits).item())]
+                    else:
+                        chosen = next(
+                            item
+                            for item in eligible
+                            if item["candidate_id"] == baseline_choice
+                        )
+                    records.append(
+                        {
+                            "scenario": scenario,
+                            "seed": seed,
+                            "global_vector": np.asarray(global_vector, dtype=np.float32),
+                            "candidate_matrix": np.asarray(candidate_matrix, dtype=np.float32),
+                            "candidates": [_record_candidate(item) for item in eligible],
+                            "baseline_choice": baseline_choice,
+                        }
+                    )
+                    try:
+                        apply_action(state, chosen["action"])
+                    except Exception:  # noqa: BLE001
+                        pass
+                    advance(state, STEP_MINUTES)
+    return records, skipped, rejected_candidates
+
+
+def _reward_from_record(chosen: dict, candidates: list[dict]) -> float:
+    do_nothing = next(
+        (item for item in candidates if item["action_type"] == "DO_NOTHING"), None
+    )
+    scores = [item["score"] for item in candidates if item["score"] is not None]
+    baseline = do_nothing["score"] if do_nothing else float(np.median(scores))
+    improvement = (baseline - chosen["score"]) / max(1.0, abs(baseline))
+    baseline_conflicts = do_nothing["residual"] if do_nothing else 0
+    conflict_bonus = 0.05 * (baseline_conflicts - chosen["residual"])
+    return float(np.clip(improvement + conflict_bonus - 0.01, -2.0, 2.0))
+
+
+def _score_records(
+    records: list[dict],
+    model: PolicyNet,
+    *,
+    label: str,
+    seeds: list[int],
+    scenarios: list[str],
+) -> dict:
+    """Score one policy on a fixed set of recorded decision states."""
+    model.eval()
+    rows: list[dict] = []
+    inference_times: list[float] = []
+    with torch.no_grad():
+        for record in records:
+            started = time.perf_counter()
+            logits, _ = model(
+                torch.from_numpy(record["global_vector"]),
+                torch.from_numpy(record["candidate_matrix"]),
+            )
+            inference_times.append((time.perf_counter() - started) * 1000)
+            candidates = record["candidates"]
+            chosen = candidates[int(torch.argmax(logits).item())]
+            best = min(candidates, key=lambda item: item["score"])
+            baseline_item = next(
+                item
+                for item in candidates
+                if item["candidate_id"] == record["baseline_choice"]
+            )
+            cpsat_item = next(
+                (item for item in candidates if item["action_type"] == "SCHEDULE"),
+                None,
+            )
+            rows.append(
+                {
+                    "scenario": record["scenario"],
+                    "seed": record["seed"],
+                    "policy_score": chosen["score"],
+                    "best_score": best["score"],
+                    "baseline_score": baseline_item["score"],
+                    "cpsat_score": cpsat_item["score"] if cpsat_item else None,
+                    "policy_top1_is_best": chosen["candidate_id"] == best["candidate_id"],
+                    "policy_delay": chosen["total_delay_min"],
+                    "policy_residual": chosen["residual"],
+                    "reward": _reward_from_record(chosen, candidates),
+                    "eligible_candidates": len(candidates),
+                }
+            )
+    return _summarise_rows(
+        rows,
+        label=label,
+        skipped=0,
+        scenarios=scenarios,
+        seeds=seeds,
+        inference_times=inference_times,
+        violation_attempts=0,
+        rejected_candidates=0,
+        protocol_note=(
+            "Paired evaluation: every policy is scored on the exact same recorded "
+            "decision states, produced by a single driver policy."
+        ),
+    )
+
 
 
 def evaluate(
@@ -496,35 +684,96 @@ def evaluate(
 ) -> dict:
     """Evaluate on held-out scenarios by default.
 
-    ``reference_model`` allows an old checkpoint to be scored on exactly the
-    same states, so a replacement decision can be evidence-based rather than
-    assumed. No artifact is overwritten by this function.
+    Two protocols are reported:
+
+    * ``independent`` — each policy drives its own trajectory, measuring
+      end-to-end behaviour (states can diverge after the first decision).
+    * ``paired_comparison`` — one driver records decision states and every
+      policy is scored on those exact states, which is the fair basis for a
+      promotion decision.
+
+    ``reference_model`` must be supplied for a paired comparison. No artifact
+    is overwritten by this function.
     """
+    eval_scenarios = list(scenarios or EVAL_SCENARIOS)
     evaluation = _evaluate_model(
         model,
         seeds=seeds,
-        scenarios=list(scenarios or EVAL_SCENARIOS),
+        scenarios=eval_scenarios,
         label="candidate",
     )
+    evaluation["independent"] = evaluation.copy()
     if reference_model is not None:
         reference = _evaluate_model(
             reference_model,
             seeds=seeds,
-            scenarios=list(scenarios or EVAL_SCENARIOS),
+            scenarios=eval_scenarios,
             label=reference_label,
         )
         evaluation["reference"] = reference
-        evaluation["regret_delta_vs_reference"] = round(
-            float(reference.get("mean_regret_vs_best", 0))
-            - float(evaluation.get("mean_regret_vs_best", 0)),
-            3,
+        records, skipped, rejected = _record_rollout(
+            driver=reference_model, seeds=seeds, scenarios=eval_scenarios
         )
+        candidate_paired = _score_records(
+            records,
+            model,
+            label="candidate",
+            seeds=seeds,
+            scenarios=eval_scenarios,
+        )
+        reference_paired = _score_records(
+            records,
+            reference_model,
+            label=reference_label,
+            seeds=seeds,
+            scenarios=eval_scenarios,
+        )
+        candidate_regret = candidate_paired.get("mean_regret_vs_best")
+        reference_regret = reference_paired.get("mean_regret_vs_best")
+        paired_ok = (
+            candidate_paired.get("decisions", 0) > 0
+            and reference_paired.get("decisions", 0) > 0
+            and candidate_regret is not None
+            and reference_regret is not None
+        )
+        evaluation["paired_comparison"] = {
+            "protocol": "same recorded states, single driver policy",
+            "driver": reference_label,
+            "states_recorded": len(records),
+            "skipped": skipped,
+            "candidate_filter_rejections": rejected,
+            "candidate": candidate_paired,
+            "reference": reference_paired,
+            "regret_delta_vs_reference": (
+                round(float(reference_regret) - float(candidate_regret), 3)
+                if paired_ok
+                else None
+            ),
+            "top1_delta_vs_reference": (
+                round(
+                    candidate_paired["policy_top1_matches_measured_best_pct"]
+                    - reference_paired["policy_top1_matches_measured_best_pct"],
+                    2,
+                )
+                if paired_ok
+                else None
+            ),
+            "same_states": True,
+        }
+        # Promotion evidence uses the paired protocol only.
         evaluation["improvement_demonstrated"] = bool(
-            evaluation.get("decisions", 0) > 0
-            and reference.get("decisions", 0) > 0
-            and evaluation["mean_regret_vs_best"]
-            < reference["mean_regret_vs_best"]
+            paired_ok and candidate_regret < reference_regret
         )
+        evaluation["promotion_evidence"] = {
+            "metric": "paired mean regret vs best (lower is better)",
+            "candidate": candidate_regret,
+            "reference": reference_regret,
+            "improvement_demonstrated": evaluation["improvement_demonstrated"],
+            "note": (
+                "A candidate may only replace the deployed checkpoint when paired "
+                "regret on identical held-out states is strictly lower."
+            ),
+        }
     evaluation["held_out_scenarios"] = list(scenarios or EVAL_SCENARIOS)
     evaluation["train_scenarios"] = list(TRAIN_SCENARIOS)
     evaluation["leakage_check"] = {
@@ -636,6 +885,43 @@ def main() -> int:
     )
     if reference_metrics is not None:
         evaluation["reference_artifact_metrics"] = reference_metrics
+
+    # Promotion is an engineering decision, never an automatic overwrite.
+    paired = evaluation.get("paired_comparison") or {}
+    cand = paired.get("candidate") or {}
+    ref = paired.get("reference") or {}
+    promotion_reasons: list[str] = []
+    if not evaluation.get("improvement_demonstrated"):
+        promotion_reasons.append("Paired mean regret did not improve.")
+    cand_delay = cand.get("mean_policy_total_delay_min")
+    ref_delay = ref.get("mean_policy_total_delay_min")
+    if (
+        cand_delay is not None
+        and ref_delay not in (None, 0)
+        and cand_delay > float(ref_delay) * 1.05
+    ):
+        promotion_reasons.append(
+            f"Mean measured delay rose from {ref_delay} to {cand_delay} minutes "
+            "(more than the 5% materiality threshold)."
+        )
+    cand_inf = cand.get("inference_time_ms_mean")
+    ref_inf = ref.get("inference_time_ms_mean")
+    if cand_inf and ref_inf and cand_inf > float(ref_inf) * 3:
+        promotion_reasons.append(
+            f"Mean inference time rose from {ref_inf} to {cand_inf} ms."
+        )
+    promotion_recommended = not promotion_reasons
+    evaluation["promotion_assessment"] = {
+        "baseline_checkpoint_replaced": False,
+        "recommended": promotion_recommended,
+        "reasons": promotion_reasons or ["All promotion checks passed."],
+        "thresholds": {
+            "paired_regret": "strictly lower than reference",
+            "mean_delay": "no more than 5% above reference",
+            "mean_inference_ms": "no more than 3x reference",
+        },
+    }
+
     metadata = {
         "trained": True,
         "status": "TRAINED_AND_EVALUATED",
@@ -691,10 +977,13 @@ def main() -> int:
         ],
         "promotion": {
             "baseline_checkpoint_replaced": False,
+            "recommended": promotion_recommended,
+            "reasons": promotion_reasons or ["All promotion checks passed."],
             "rule": (
-                "Replace backend/ml/artifacts/ppo_policy.pt only if candidate "
-                "mean regret on identical held-out states is strictly lower than "
-                "the baseline checkpoint and no metric regresses materially."
+                "Replace backend/ml/artifacts/ppo_policy.pt only if paired mean "
+                "regret on identical held-out states is strictly lower, mean "
+                "measured delay does not rise by more than 5%, and inference time "
+                "stays acceptable. Promotion always requires engineering review."
             ),
         },
     }

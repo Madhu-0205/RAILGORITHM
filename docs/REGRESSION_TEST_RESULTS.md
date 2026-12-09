@@ -89,3 +89,43 @@
 - **Description:** An optimizer schedule could potentially route multiple diamond crossings through a constrained throat (e.g. Malgaon MLG) simultaneously if validator checks only considered track blocks.
 - **Protection:** Independent validator verifies simultaneous throat transits at every station and aborts with `FAIL` if concurrent transits exceed station throat capacity.
 - **Regression Test:** `test_adversarial_validator_rejects_throat_overflow`.
+
+---
+
+## 5. Addendum — Current Branch Verification
+
+**Verified on:** 2026-12-09 (branch `role-separated-redesign`)
+
+| Check | Result |
+|---|---|
+| Backend `pytest` | **363 passed** (1 third-party deprecation warning) |
+| Frontend `vitest` | **84 passed** across 20 files |
+| `tsc --noEmit` | **0 errors** |
+| `npm run build` | **Success** (chunk-size warning only) |
+
+### Defect 6: Offline Evaluation Silently Truncated by Feed Freshness
+
+- **Description:** The synthetic signalling feed ages with wall-clock time. A long
+  PPO training run exceeded the 15 s signalling freshness TTL, so the data-quality
+  gate withheld every recommendation during evaluation. Some runs reported
+  `decisions: 0 / skipped: 96`, and benchmark PPO reports were under-measured
+  (for example 44 decisions instead of a full rollout). The outcome depended on
+  run duration rather than on the policy.
+- **Protection:** `OperationalFeedManager.refresh_synthetic_feeds()` refreshes only
+  `SYNTHETIC_MOCK_FEED` heartbeats and is called before offline evaluation and in
+  the benchmark harness. Authorised external feeds keep their real freshness gate.
+- **Regression Tests:**
+  - `test_refresh_synthetic_feeds_restores_freshness_without_touching_live_feeds`
+  - `test_offline_evaluation_refreshes_synthetic_feed`
+- **Correction record:** `docs/OFFLINE_EVALUATION_FEED_FRESHNESS_FIX.md`.
+
+### Defect 7: PPO Comparison Was Not Actually Same-State
+
+- **Description:** The Version 2.0 comparison ran each policy through its own
+  rollout and described the result as evaluation on "identical states". After the
+  first decision the trajectories diverge, so that wording was incorrect.
+- **Protection:** `evaluate()` now supports a paired protocol: one driver policy
+  records decision states, and every policy is scored on those exact states.
+  Promotion evidence uses the paired metrics only.
+- **Regression Test:** `test_paired_evaluation_scores_identical_states`.
+- **Correction record:** `docs/PPO_TRAINING_AND_EVALUATION.md` section 4.

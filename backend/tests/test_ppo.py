@@ -79,6 +79,27 @@ def test_trained_artifact_ranks_all_candidates(tmp_path):
     assert "not calibrated" in result["disclaimer"]
 
 
+def test_paired_evaluation_scores_identical_states():
+    from ml.train_ppo import PolicyNet, evaluate
+
+    candidate = PolicyNet()
+    reference = PolicyNet()
+    result = evaluate(
+        candidate,
+        seeds=[5000],
+        scenarios=["double_line_overtaking"],
+        reference_model=reference,
+        reference_label="baseline",
+    )
+    paired = result["paired_comparison"]
+    assert paired["same_states"] is True
+    assert paired["states_recorded"] > 0
+    assert paired["candidate"]["decisions"] == paired["reference"]["decisions"]
+    assert paired["candidate"]["decisions"] == paired["states_recorded"]
+    assert "improvement_demonstrated" in result
+    assert result["leakage_check"]["train_and_eval_disjoint"] is True
+
+
 def test_corrupt_artifact_degrades_safely(tmp_path):
     (tmp_path / "ppo_policy.pt").write_bytes(b"not a checkpoint")
     (tmp_path / "ppo_metrics.json").write_text(json.dumps({"trained": True}))

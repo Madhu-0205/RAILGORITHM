@@ -26,6 +26,7 @@ from app.domain.ppo import PPOAgent
 from app.domain.scenarios import SCENARIOS
 from app.domain.state import advance, apply_action, initialise_state
 from app.domain.validator import validate_schedule
+from app.ingestion.feed_manager import feed_manager
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 REPORTS_DIR = BACKEND_DIR / "ml" / "reports"
@@ -64,6 +65,7 @@ def scenario_benchmark(
                 if state["status"] != "RUNNING":
                     break
                 before = time.perf_counter()
+                feed_manager.refresh_synthetic_feeds()
                 payload = generate_recommendation(
                     state,
                     horizon_min=HORIZON_MIN,
@@ -204,10 +206,13 @@ def ppo_benchmark(
             "reason": agent.reason,
             "decisions": 0,
         }
-    result = evaluate(agent.model, seeds=seeds)
+    result = evaluate(agent.model, seeds=seeds, scenarios=scenario_keys)
     return {
         "label": "SYNTHETIC_PPO_BENCHMARK",
-        "note": "Evaluation uses the current EVAL_SCENARIOS in backend/ml/train_ppo.py.",
+        "note": (
+            "Evaluation uses the supplied scenarios when given; otherwise the "
+            "held-out EVAL_SCENARIOS in backend/ml/train_ppo.py."
+        ),
         "model_version": agent.model_version,
         **result,
     }
@@ -259,9 +264,11 @@ def main() -> int:
         print(f"cpsat: {report['solves']} solves -> {path}")
 
     if args.all or args.ppo:
+        # When no scenarios are named, PPO evaluates its declared held-out set
+        # rather than silently scoring the training scenarios.
         report = ppo_benchmark(
             seeds=args.seeds,
-            scenario_keys=scenario_keys,
+            scenario_keys=args.scenarios,
             artifact_dir=args.artifact_dir,
         )
         report.update({"generated_at": stamp, "label_name": args.label})
