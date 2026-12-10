@@ -274,6 +274,7 @@ export interface EvidenceItem {
   category: string;
   source: string;
   fact: string;
+  value?: string;
   evidence_class: 'OBSERVED' | 'CALCULATED' | 'PREDICTED' | 'HEURISTIC' | 'UNKNOWN' | 'STALE' | 'NO_DATA';
   confidence_or_status?: string;
   timestamp?: string;
@@ -290,9 +291,10 @@ export interface StructuredEvidence {
   };
   B_detection?: {
     title: string;
-    primary_conflict_type: string;
+    content?: string;
+    primary_conflict_type: string | null;
     location_summary: string;
-    time_to_conflict_min: number;
+    time_to_conflict_min: number | null;
     evidence_class: string;
   };
   C_evidence?: {
@@ -301,27 +303,49 @@ export interface StructuredEvidence {
   };
   D_constraints?: {
     title: string;
-    hard_constraints_checked: Array<{ id: string; description: string; status: string }>;
-    soft_constraints_evaluated: Array<{ id: string; description: string; penalty_weight: number }>;
+    validation_status?: string | null;
+    hard_constraints_checked: Array<{
+      id: string;
+      phase?: string;
+      description: string;
+      status: string;
+      detail?: string;
+      evidence_class?: string;
+    }>;
+    soft_constraints_evaluated?: Array<{
+      id: string;
+      description: string;
+      penalty_weight: number;
+    }>;
+    note?: string;
   };
   E_recommended_action?: {
     title: string;
     action_type: string;
-    target_train_id: string;
-    location: string;
-    parameters: Record<string, unknown>;
-    operational_rationale: string;
+    label?: string;
+    description?: string;
+    target_train_id?: string | null;
+    location?: string | null;
+    parameters?: Record<string, unknown>;
+    operational_rationale?: string;
   };
   F_expected_outcome?: {
     title: string;
+    content?: string;
+    evidence_class?: string;
     metrics: Record<string, unknown>;
-    conflict_reduction: number;
+    conflict_reduction: number | null;
     throughput_impact: string;
   };
   G_alternative_actions?: {
     title: string;
+    alternatives_count?: number;
     feasible_alternatives_count: number;
-    alternatives_summary: Array<{ label: string; outcome_delay_min: number; status: string }>;
+    alternatives_summary: Array<{
+      label: string;
+      outcome_delay_min: number | null;
+      status: string;
+    }>;
   };
   H_no_action_consequence?: {
     title: string;
@@ -338,13 +362,16 @@ export interface StructuredEvidence {
     title: string;
     content: string;
     confidence_available: boolean;
-    uncertainty_range_min?: number;
+    quantified?: boolean;
+    uncertainty_range_min?: number | null;
+    note?: string;
     data_quality_caveat?: string;
   };
   K_validity?: {
     title: string;
     state_version: number;
     valid_until_sim_time: string;
+    validity_window_min?: number;
     revalidation_triggers: string[];
   };
 }
@@ -355,6 +382,7 @@ export interface ComparisonMatrixItem {
   best_alternative: string | number;
   no_action_baseline: string | number;
   operational_significance: string;
+  evidence_class?: string;
 }
 
 export interface DevelopingDelay {

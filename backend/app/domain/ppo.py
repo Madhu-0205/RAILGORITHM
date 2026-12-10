@@ -295,7 +295,9 @@ class PPOAgent:
             )
             probabilities = torch.softmax(logits, dim=0).numpy()
         scores = logits.numpy()
-        order = np.argsort(-scores)
+        # Stable sort keeps ties deterministic: they follow the deterministic
+        # candidate order instead of an unspecified argsort implementation.
+        order = np.argsort(-scores, kind="stable")
         ranking = [
             {
                 "candidate_id": candidates[int(index)]["id"],
@@ -304,18 +306,26 @@ class PPOAgent:
             }
             for index in order
         ]
+        degenerate = len(candidates) < 2
         return {
             "available": True,
             "trained": True,
             "reason": "Trained PPO policy applied to validated candidates",
             "ranking": ranking,
             "top_candidate_id": ranking[0]["candidate_id"],
-            "value_estimate": round(float(value.numpy()), 6),
+            "ranking_is_degenerate": degenerate,
+            "value_estimate": round(float(value.numpy().item()), 6),
             "model_version": self.model_version,
             "model_metrics": self.metadata.get("evaluation", {}),
             "disclaimer": (
                 "Policy probabilities are sampling scores, not calibrated "
                 "operational confidence. They do not replace validation or human judgement."
+                + (
+                    " With a single candidate the policy has nothing to rank; the "
+                    "reported probability is not a preference signal."
+                    if degenerate
+                    else ""
+                )
             ),
         }
 

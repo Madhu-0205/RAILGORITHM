@@ -102,6 +102,20 @@ class OperationalFeedManager:
                 "consecutive_failures": 0,
             })
 
+    def refresh_synthetic_feeds(self) -> None:
+        """Mark synthetic feeds as having just delivered a heartbeat.
+
+        Synthetic telemetry is produced inside this process, so offline
+        evaluation and simulation replay must not be gated by the wall-clock
+        age of a feed that no external system is expected to pulse. Real and
+        authorised external feeds are never refreshed here; their freshness
+        gating remains intact.
+        """
+        now = datetime.now(timezone.utc)
+        for feed in self._feeds.values():
+            if feed.get("mode") == "SYNTHETIC_MOCK_FEED":
+                feed["last_heartbeat_at"] = now
+
     def ingest_event(self, raw: RawFeedPayload) -> IngestionValidationResult:
         """Ingest, validate, and record a single raw event from a data feed."""
         feed_id = raw.feed_id

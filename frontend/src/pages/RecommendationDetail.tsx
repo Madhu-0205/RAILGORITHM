@@ -640,9 +640,17 @@ export function RecommendationDetailPage() {
                   {section.content && <p>{section.content}</p>}
                   {secKey === "A_situation" && (
                     <div className="mini-kpi-row" style={{ display: "flex", gap: "10px", marginTop: "6px" }}>
-                      <span className="badge badge-good">Posture: {section.operational_posture}</span>
+                      <span
+                        className={
+                          section.operational_posture === "REGULATION_REQUIRED"
+                            ? "badge badge-watch"
+                            : "badge badge-good"
+                        }
+                      >
+                        Posture: {section.operational_posture}
+                      </span>
                       <span className="badge badge-muted">Active Trains: {section.active_trains_count}</span>
-                      <span className="badge badge-watch">{section.corridor_state}</span>
+                      <span className="badge badge-muted">{section.corridor_state}</span>
                     </div>
                   )}
                   {secKey === "C_evidence" && section.items && (
@@ -650,6 +658,7 @@ export function RecommendationDetailPage() {
                       <thead>
                         <tr>
                           <th>Fact</th>
+                          <th>Measured value</th>
                           <th>Category</th>
                           <th>Source</th>
                           <th>Class</th>
@@ -659,6 +668,7 @@ export function RecommendationDetailPage() {
                         {section.items.map((item: any) => (
                           <tr key={item.id}>
                             <td>{item.fact}</td>
+                            <td>{item.value ?? "—"}</td>
                             <td>{item.category}</td>
                             <td>{item.source}</td>
                             <td><span className="badge badge-muted">{item.evidence_class}</span></td>
@@ -669,14 +679,36 @@ export function RecommendationDetailPage() {
                   )}
                   {secKey === "D_constraints" && (
                     <div style={{ marginTop: "6px" }}>
-                      <h5>Hard Safety Constraints Checked</h5>
+                      <h5>Independent Validator Checks Executed</h5>
+                      {section.validation_status && (
+                        <p className="muted small">
+                          Validator status: <strong>{String(section.validation_status)}</strong>
+                        </p>
+                      )}
                       <ul className="prose-list">
                         {(section.hard_constraints_checked || []).map((hc: any) => (
-                          <li key={hc.id}>
-                            <strong>{hc.id}</strong>: {hc.description} — <span className="badge badge-good">{hc.status}</span>
+                          <li key={`${hc.phase || "CHECK"}-${hc.id}`}>
+                            <strong>{hc.phase ? `${hc.phase}: ` : ""}{hc.id}</strong>: {hc.description} —{" "}
+                            <span
+                              className={
+                                hc.status === "PASSED"
+                                  ? "badge badge-good"
+                                  : hc.status === "WARNING"
+                                    ? "badge badge-watch"
+                                    : "badge badge-danger"
+                              }
+                            >
+                              {hc.status}
+                            </span>
                           </li>
                         ))}
+                        {(section.hard_constraints_checked || []).length === 0 && (
+                          <li className="muted">
+                            No executable action was validated for this state.
+                          </li>
+                        )}
                       </ul>
+                      {section.note && <p className="muted small">{section.note}</p>}
                     </div>
                   )}
                   {secKey === "I_trade_offs" && (
@@ -740,7 +772,15 @@ export function RecommendationDetailPage() {
                     <td className="row-selected"><strong>{String(row.recommended)}</strong></td>
                     <td>{String(row.best_alternative)}</td>
                     <td className="muted">{String(row.no_action_baseline)}</td>
-                    <td className="small">{row.operational_significance}</td>
+                    <td className="small">
+                      {row.operational_significance}
+                      {row.evidence_class && (
+                        <>
+                          {" "}
+                          <span className="badge badge-muted">{row.evidence_class}</span>
+                        </>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -936,7 +976,11 @@ export function RecommendationDetailPage() {
             </div>
             <div>
               <dt>Optimality gap</dt>
-              <dd>{String(data.optimizer.optimality_gap_pct ?? "0.0%")}</dd>
+              <dd>
+                {data.optimizer.optimality_gap_pct == null
+                  ? "not reported"
+                  : `${String(data.optimizer.optimality_gap_pct)}%`}
+              </dd>
             </div>
             <div>
               <dt>Solve time</dt>

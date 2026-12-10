@@ -1,0 +1,149 @@
+{
+  "label": "candidate",
+  "note": "Evaluation uses the supplied scenarios when given; otherwise the held-out EVAL_SCENARIOS in backend/ml/train_ppo.py.",
+  "model_version": "ppo-candidate-ranker-1.0.0",
+  "protocol": "Independent rollout: this policy drives its own trajectory, so future states can differ between policies.",
+  "decisions": 48,
+  "skipped": 16,
+  "scenarios": [
+    "delayed_express",
+    "evening_peak",
+    "normal_traffic",
+    "platform_outage",
+    "priority_train",
+    "single_line_meet"
+  ],
+  "seeds": [
+    5000,
+    5001
+  ],
+  "policy_top1_matches_measured_best_pct": 25.0,
+  "mean_regret_vs_best": 20.458,
+  "median_regret_vs_best": 4.0,
+  "baseline_mean_regret_vs_best": 9.729,
+  "cpsat_mean_regret_vs_best": 12.056,
+  "mean_policy_score": 301.167,
+  "mean_baseline_score": 290.438,
+  "mean_cpsat_score": 156.528,
+  "mean_policy_total_delay_min": 93.69,
+  "mean_policy_residual_conflicts": 7.21,
+  "mean_reward": -0.01,
+  "mean_eligible_candidates": 7.73,
+  "inference_time_ms_mean": 0.3776,
+  "inference_time_ms_p95": 0.58,
+  "violation_attempts": 0,
+  "candidate_filter_rejections": 0,
+  "per_scenario": {
+    "delayed_express": {
+      "decisions": 8,
+      "top1_pct": 75.0
+    },
+    "evening_peak": {
+      "decisions": 8,
+      "top1_pct": 0.0
+    },
+    "normal_traffic": {
+      "decisions": 8,
+      "top1_pct": 25.0
+    },
+    "platform_outage": {
+      "decisions": 8,
+      "top1_pct": 0.0
+    },
+    "priority_train": {
+      "decisions": 8,
+      "top1_pct": 25.0
+    },
+    "single_line_meet": {
+      "decisions": 8,
+      "top1_pct": 25.0
+    }
+  },
+  "measurement_note": "All evaluation values are measured on synthetic cloned simulations. Scores are weighted delay plus residual-conflict penalty; lower is better. Regret is the chosen score minus the best measured eligible score at the same state. Violation attempts are actions the policy selected that failed the independent validator; candidates are filtered before ranking, so this should be zero. Mean score fields are descriptive and the CP-SAT mean covers only states where a CP-SAT candidate existed; compare regret instead.",
+  "independent": {
+    "label": "candidate",
+    "protocol": "Independent rollout: this policy drives its own trajectory, so future states can differ between policies.",
+    "decisions": 48,
+    "skipped": 16,
+    "scenarios": [
+      "delayed_express",
+      "evening_peak",
+      "normal_traffic",
+      "platform_outage",
+      "priority_train",
+      "single_line_meet"
+    ],
+    "seeds": [
+      5000,
+      5001
+    ],
+    "policy_top1_matches_measured_best_pct": 25.0,
+    "mean_regret_vs_best": 20.458,
+    "median_regret_vs_best": 4.0,
+    "baseline_mean_regret_vs_best": 9.729,
+    "cpsat_mean_regret_vs_best": 12.056,
+    "mean_policy_score": 301.167,
+    "mean_baseline_score": 290.438,
+    "mean_cpsat_score": 156.528,
+    "mean_policy_total_delay_min": 93.69,
+    "mean_policy_residual_conflicts": 7.21,
+    "mean_reward": -0.01,
+    "mean_eligible_candidates": 7.73,
+    "inference_time_ms_mean": 0.3776,
+    "inference_time_ms_p95": 0.58,
+    "violation_attempts": 0,
+    "candidate_filter_rejections": 0,
+    "per_scenario": {
+      "delayed_express": {
+        "decisions": 8,
+        "top1_pct": 75.0
+      },
+      "evening_peak": {
+        "decisions": 8,
+        "top1_pct": 0.0
+      },
+      "normal_traffic": {
+        "decisions": 8,
+        "top1_pct": 25.0
+      },
+      "platform_outage": {
+        "decisions": 8,
+        "top1_pct": 0.0
+      },
+      "priority_train": {
+        "decisions": 8,
+        "top1_pct": 25.0
+      },
+      "single_line_meet": {
+        "decisions": 8,
+        "top1_pct": 25.0
+      }
+    },
+    "measurement_note": "All evaluation values are measured on synthetic cloned simulations. Scores are weighted delay plus residual-conflict penalty; lower is better. Regret is the chosen score minus the best measured eligible score at the same state. Violation attempts are actions the policy selected that failed the independent validator; candidates are filtered before ranking, so this should be zero. Mean score fields are descriptive and the CP-SAT mean covers only states where a CP-SAT candidate existed; compare regret instead."
+  },
+  "held_out_scenarios": [
+    "normal_traffic",
+    "evening_peak",
+    "single_line_meet",
+    "delayed_express",
+    "block_closure",
+    "platform_outage",
+    "priority_train",
+    "no_feasible_schedule"
+  ],
+  "train_scenarios": [
+    "normal_traffic",
+    "evening_peak",
+    "single_line_meet",
+    "delayed_express",
+    "block_closure",
+    "platform_outage",
+    "priority_train"
+  ],
+  "leakage_check": {
+    "train_and_eval_disjoint": false,
+    "note": "Held-out scenarios are never used for training or reward shaping. Different seeds alone would measure stability, not generalisation."
+  },
+  "generated_at": "2026-12-09T14:57:13.860082+00:00",
+  "label_name": "v2_feedfix_common"
+}

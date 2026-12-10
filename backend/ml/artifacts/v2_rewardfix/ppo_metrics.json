@@ -1,0 +1,1602 @@
+{
+  "trained": true,
+  "status": "TRAINED_AND_EVALUATED",
+  "model_version": "ppo-candidate-ranker-2.1.0",
+  "trained_at": "2026-12-10T13:59:18.198964+00:00",
+  "training_data": "Synthetic scenarios only; no real railway data.",
+  "evaluation_protocol": "Held-out scenarios (never used for training or reward shaping) with multiple fixed seeds; deterministic greedy action selection.",
+  "observation_space": "10 global features + 28 features per candidate",
+  "action_space": "Select one of K independently validated candidate actions",
+  "reward_design": "Normalised improvement in the measured score (weighted delay plus the severity-weighted residual-conflict penalty) relative to the no-intervention candidate, minus a small step cost. Conflicts are counted once, through the score.",
+  "global_feature_names": [
+    "sim_time_fraction",
+    "active_trains_scaled",
+    "total_projected_delay_scaled",
+    "max_projected_delay_scaled",
+    "conflict_count_scaled",
+    "primary_severity_scaled",
+    "block_occupancy_fraction",
+    "platform_occupancy_fraction",
+    "completion_fraction",
+    "horizon_fraction"
+  ],
+  "candidate_feature_names": [
+    "action_hold",
+    "action_precedence",
+    "action_platform_reassign",
+    "action_schedule",
+    "action_do_nothing",
+    "hold_min_scaled",
+    "has_hold",
+    "target_priority_scaled",
+    "target_delay_scaled",
+    "target_projected_delay_scaled",
+    "target_is_express",
+    "target_is_freight",
+    "target_at_station",
+    "target_remaining_legs_scaled",
+    "target_max_hold_scaled",
+    "conflict_single_line_crossing",
+    "conflict_headway",
+    "conflict_platform_capacity",
+    "conflict_junction_conflict",
+    "conflict_block_closure",
+    "conflict_delay_risk",
+    "conflict_severity_scaled",
+    "conflict_train_count_scaled",
+    "conflict_headway_scaled",
+    "conflict_platform_capacity_scaled",
+    "conflict_closure_flag",
+    "source_cp_sat",
+    "schedule_hold_count_scaled"
+  ],
+  "training_config": {
+    "iterations": 6,
+    "episodes_per_iteration": 20,
+    "steps_per_episode": 4,
+    "step_minutes": 15,
+    "ppo_epochs": 4,
+    "minibatch": 64,
+    "learning_rate": 0.0003,
+    "gamma": 0.95,
+    "clip": 0.2,
+    "entropy_coef": 0.01,
+    "value_coef": 0.5,
+    "seed": 20261121,
+    "train_scenarios": [
+      "normal_traffic",
+      "evening_peak",
+      "single_line_meet",
+      "delayed_express",
+      "block_closure",
+      "platform_outage",
+      "priority_train"
+    ],
+    "train_seeds": "1000 + iteration*100 + episode",
+    "eval_scenarios": [
+      "double_line_overtaking",
+      "junction_congestion",
+      "maintenance_window",
+      "cascading_delay",
+      "disruption_recovery",
+      "time_varying_demand"
+    ],
+    "eval_seeds": [
+      5000,
+      5001,
+      5002,
+      5003
+    ]
+  },
+  "episodes": 120,
+  "transitions": 401,
+  "training_seconds": 32.0,
+  "history": [
+    {
+      "iteration": 1,
+      "transitions": 67,
+      "policy_loss": -0.248333,
+      "value_loss": 0.045233,
+      "entropy": 1.933767,
+      "batches": 8
+    },
+    {
+      "iteration": 2,
+      "transitions": 70,
+      "policy_loss": -0.064254,
+      "value_loss": 0.011064,
+      "entropy": 1.85488,
+      "batches": 8
+    },
+    {
+      "iteration": 3,
+      "transitions": 66,
+      "policy_loss": 0.166597,
+      "value_loss": 0.06964,
+      "entropy": 1.967909,
+      "batches": 8
+    },
+    {
+      "iteration": 4,
+      "transitions": 66,
+      "policy_loss": 0.075539,
+      "value_loss": 0.041805,
+      "entropy": 1.947856,
+      "batches": 8
+    },
+    {
+      "iteration": 5,
+      "transitions": 66,
+      "policy_loss": -0.14791,
+      "value_loss": 0.043324,
+      "entropy": 1.981734,
+      "batches": 8
+    },
+    {
+      "iteration": 6,
+      "transitions": 66,
+      "policy_loss": 0.187506,
+      "value_loss": 0.088898,
+      "entropy": 1.933908,
+      "batches": 8
+    }
+  ],
+  "evaluation": {
+    "label": "candidate",
+    "protocol": "Independent rollout: this policy drives its own trajectory, so future states can differ between policies.",
+    "decisions": 89,
+    "skipped": 7,
+    "scenarios": [
+      "cascading_delay",
+      "disruption_recovery",
+      "double_line_overtaking",
+      "junction_congestion",
+      "maintenance_window",
+      "time_varying_demand"
+    ],
+    "seeds": [
+      5000,
+      5001,
+      5002,
+      5003
+    ],
+    "policy_top1_matches_measured_best_pct": 31.46,
+    "policy_top1_score_tied_pct": 37.08,
+    "mean_regret_vs_best": 17.191,
+    "median_regret_vs_best": 6.0,
+    "baseline_mean_regret_vs_best": 23.652,
+    "cpsat_mean_regret_vs_best": 18.919,
+    "mean_policy_score": 312.202,
+    "mean_baseline_score": 318.663,
+    "mean_cpsat_score": 197.189,
+    "mean_policy_total_delay_min": 95.06,
+    "mean_policy_residual_conflicts": 10.08,
+    "mean_reward": -0.0079,
+    "mean_eligible_candidates": 8.35,
+    "inference_time_ms_mean": 0.5954,
+    "inference_time_ms_p95": 0.7382,
+    "violation_attempts": 0,
+    "candidate_filter_rejections": 8,
+    "per_scenario": {
+      "cascading_delay": {
+        "decisions": 16,
+        "top1_pct": 75.0,
+        "top1_score_tied_pct": 75.0
+      },
+      "disruption_recovery": {
+        "decisions": 9,
+        "top1_pct": 11.11,
+        "top1_score_tied_pct": 33.33
+      },
+      "double_line_overtaking": {
+        "decisions": 16,
+        "top1_pct": 50.0,
+        "top1_score_tied_pct": 50.0
+      },
+      "junction_congestion": {
+        "decisions": 16,
+        "top1_pct": 43.75,
+        "top1_score_tied_pct": 43.75
+      },
+      "maintenance_window": {
+        "decisions": 16,
+        "top1_pct": 0.0,
+        "top1_score_tied_pct": 18.75
+      },
+      "time_varying_demand": {
+        "decisions": 16,
+        "top1_pct": 0.0,
+        "top1_score_tied_pct": 0.0
+      }
+    },
+    "measurement_note": "All evaluation values are measured on synthetic cloned simulations. Scores are weighted delay plus residual-conflict penalty; lower is better. Regret is the chosen score minus the best measured eligible score at the same state. The strict top-1 metric requires the exact candidate id; policy_top1_score_tied_pct counts any candidate whose measured score ties the best, which is the fairer comparison when actions are operationally equivalent. Violation attempts are actions the policy selected that failed the independent validator; candidates are filtered before ranking, so this should be zero. Mean score fields are descriptive and the CP-SAT mean covers only states where a CP-SAT candidate existed; compare regret instead. The baseline_* fields refer to the separate baseline_rank heuristic, not to the PPO reference checkpoint; paired comparisons use the reference block.",
+    "independent": {
+      "label": "candidate",
+      "protocol": "Independent rollout: this policy drives its own trajectory, so future states can differ between policies.",
+      "decisions": 89,
+      "skipped": 7,
+      "scenarios": [
+        "cascading_delay",
+        "disruption_recovery",
+        "double_line_overtaking",
+        "junction_congestion",
+        "maintenance_window",
+        "time_varying_demand"
+      ],
+      "seeds": [
+        5000,
+        5001,
+        5002,
+        5003
+      ],
+      "policy_top1_matches_measured_best_pct": 31.46,
+      "policy_top1_score_tied_pct": 37.08,
+      "mean_regret_vs_best": 17.191,
+      "median_regret_vs_best": 6.0,
+      "baseline_mean_regret_vs_best": 23.652,
+      "cpsat_mean_regret_vs_best": 18.919,
+      "mean_policy_score": 312.202,
+      "mean_baseline_score": 318.663,
+      "mean_cpsat_score": 197.189,
+      "mean_policy_total_delay_min": 95.06,
+      "mean_policy_residual_conflicts": 10.08,
+      "mean_reward": -0.0079,
+      "mean_eligible_candidates": 8.35,
+      "inference_time_ms_mean": 0.5954,
+      "inference_time_ms_p95": 0.7382,
+      "violation_attempts": 0,
+      "candidate_filter_rejections": 8,
+      "per_scenario": {
+        "cascading_delay": {
+          "decisions": 16,
+          "top1_pct": 75.0,
+          "top1_score_tied_pct": 75.0
+        },
+        "disruption_recovery": {
+          "decisions": 9,
+          "top1_pct": 11.11,
+          "top1_score_tied_pct": 33.33
+        },
+        "double_line_overtaking": {
+          "decisions": 16,
+          "top1_pct": 50.0,
+          "top1_score_tied_pct": 50.0
+        },
+        "junction_congestion": {
+          "decisions": 16,
+          "top1_pct": 43.75,
+          "top1_score_tied_pct": 43.75
+        },
+        "maintenance_window": {
+          "decisions": 16,
+          "top1_pct": 0.0,
+          "top1_score_tied_pct": 18.75
+        },
+        "time_varying_demand": {
+          "decisions": 16,
+          "top1_pct": 0.0,
+          "top1_score_tied_pct": 0.0
+        }
+      },
+      "measurement_note": "All evaluation values are measured on synthetic cloned simulations. Scores are weighted delay plus residual-conflict penalty; lower is better. Regret is the chosen score minus the best measured eligible score at the same state. The strict top-1 metric requires the exact candidate id; policy_top1_score_tied_pct counts any candidate whose measured score ties the best, which is the fairer comparison when actions are operationally equivalent. Violation attempts are actions the policy selected that failed the independent validator; candidates are filtered before ranking, so this should be zero. Mean score fields are descriptive and the CP-SAT mean covers only states where a CP-SAT candidate existed; compare regret instead. The baseline_* fields refer to the separate baseline_rank heuristic, not to the PPO reference checkpoint; paired comparisons use the reference block."
+    },
+    "reference": {
+      "label": "baseline_v1",
+      "protocol": "Independent rollout: this policy drives its own trajectory, so future states can differ between policies.",
+      "decisions": 89,
+      "skipped": 7,
+      "scenarios": [
+        "cascading_delay",
+        "disruption_recovery",
+        "double_line_overtaking",
+        "junction_congestion",
+        "maintenance_window",
+        "time_varying_demand"
+      ],
+      "seeds": [
+        5000,
+        5001,
+        5002,
+        5003
+      ],
+      "policy_top1_matches_measured_best_pct": 26.97,
+      "policy_top1_score_tied_pct": 37.08,
+      "mean_regret_vs_best": 17.191,
+      "median_regret_vs_best": 6.0,
+      "baseline_mean_regret_vs_best": 23.652,
+      "cpsat_mean_regret_vs_best": 18.919,
+      "mean_policy_score": 312.202,
+      "mean_baseline_score": 318.663,
+      "mean_cpsat_score": 197.189,
+      "mean_policy_total_delay_min": 95.06,
+      "mean_policy_residual_conflicts": 10.08,
+      "mean_reward": -0.0079,
+      "mean_eligible_candidates": 8.35,
+      "inference_time_ms_mean": 0.2192,
+      "inference_time_ms_p95": 0.4617,
+      "violation_attempts": 0,
+      "candidate_filter_rejections": 8,
+      "per_scenario": {
+        "cascading_delay": {
+          "decisions": 16,
+          "top1_pct": 75.0,
+          "top1_score_tied_pct": 75.0
+        },
+        "disruption_recovery": {
+          "decisions": 9,
+          "top1_pct": 11.11,
+          "top1_score_tied_pct": 33.33
+        },
+        "double_line_overtaking": {
+          "decisions": 16,
+          "top1_pct": 31.25,
+          "top1_score_tied_pct": 50.0
+        },
+        "junction_congestion": {
+          "decisions": 16,
+          "top1_pct": 37.5,
+          "top1_score_tied_pct": 43.75
+        },
+        "maintenance_window": {
+          "decisions": 16,
+          "top1_pct": 0.0,
+          "top1_score_tied_pct": 18.75
+        },
+        "time_varying_demand": {
+          "decisions": 16,
+          "top1_pct": 0.0,
+          "top1_score_tied_pct": 0.0
+        }
+      },
+      "measurement_note": "All evaluation values are measured on synthetic cloned simulations. Scores are weighted delay plus residual-conflict penalty; lower is better. Regret is the chosen score minus the best measured eligible score at the same state. The strict top-1 metric requires the exact candidate id; policy_top1_score_tied_pct counts any candidate whose measured score ties the best, which is the fairer comparison when actions are operationally equivalent. Violation attempts are actions the policy selected that failed the independent validator; candidates are filtered before ranking, so this should be zero. Mean score fields are descriptive and the CP-SAT mean covers only states where a CP-SAT candidate existed; compare regret instead. The baseline_* fields refer to the separate baseline_rank heuristic, not to the PPO reference checkpoint; paired comparisons use the reference block."
+    },
+    "paired_comparison": {
+      "protocol": "same recorded states, single driver policy",
+      "driver": "baseline_v1",
+      "states_recorded": 89,
+      "skipped": 7,
+      "candidate_filter_rejections": 8,
+      "candidate": {
+        "label": "candidate",
+        "protocol": "Paired evaluation: every policy is scored on the exact same recorded decision states, produced by a single driver policy.",
+        "decisions": 89,
+        "skipped": 0,
+        "scenarios": [
+          "cascading_delay",
+          "disruption_recovery",
+          "double_line_overtaking",
+          "junction_congestion",
+          "maintenance_window",
+          "time_varying_demand"
+        ],
+        "seeds": [
+          5000,
+          5001,
+          5002,
+          5003
+        ],
+        "policy_top1_matches_measured_best_pct": 31.46,
+        "policy_top1_score_tied_pct": 37.08,
+        "mean_regret_vs_best": 17.191,
+        "median_regret_vs_best": 6.0,
+        "baseline_mean_regret_vs_best": 23.652,
+        "cpsat_mean_regret_vs_best": 18.919,
+        "mean_policy_score": 312.202,
+        "mean_baseline_score": 318.663,
+        "mean_cpsat_score": 197.189,
+        "mean_policy_total_delay_min": 95.06,
+        "mean_policy_residual_conflicts": 10.08,
+        "mean_reward": -0.0079,
+        "mean_eligible_candidates": 8.35,
+        "inference_time_ms_mean": 0.3136,
+        "inference_time_ms_p95": 0.7925,
+        "violation_attempts": 0,
+        "candidate_filter_rejections": 0,
+        "per_scenario": {
+          "cascading_delay": {
+            "decisions": 16,
+            "top1_pct": 75.0,
+            "top1_score_tied_pct": 75.0
+          },
+          "disruption_recovery": {
+            "decisions": 9,
+            "top1_pct": 11.11,
+            "top1_score_tied_pct": 33.33
+          },
+          "double_line_overtaking": {
+            "decisions": 16,
+            "top1_pct": 50.0,
+            "top1_score_tied_pct": 50.0
+          },
+          "junction_congestion": {
+            "decisions": 16,
+            "top1_pct": 43.75,
+            "top1_score_tied_pct": 43.75
+          },
+          "maintenance_window": {
+            "decisions": 16,
+            "top1_pct": 0.0,
+            "top1_score_tied_pct": 18.75
+          },
+          "time_varying_demand": {
+            "decisions": 16,
+            "top1_pct": 0.0,
+            "top1_score_tied_pct": 0.0
+          }
+        },
+        "measurement_note": "All evaluation values are measured on synthetic cloned simulations. Scores are weighted delay plus residual-conflict penalty; lower is better. Regret is the chosen score minus the best measured eligible score at the same state. The strict top-1 metric requires the exact candidate id; policy_top1_score_tied_pct counts any candidate whose measured score ties the best, which is the fairer comparison when actions are operationally equivalent. Violation attempts are actions the policy selected that failed the independent validator; candidates are filtered before ranking, so this should be zero. Mean score fields are descriptive and the CP-SAT mean covers only states where a CP-SAT candidate existed; compare regret instead. The baseline_* fields refer to the separate baseline_rank heuristic, not to the PPO reference checkpoint; paired comparisons use the reference block."
+      },
+      "reference": {
+        "label": "baseline_v1",
+        "protocol": "Paired evaluation: every policy is scored on the exact same recorded decision states, produced by a single driver policy.",
+        "decisions": 89,
+        "skipped": 0,
+        "scenarios": [
+          "cascading_delay",
+          "disruption_recovery",
+          "double_line_overtaking",
+          "junction_congestion",
+          "maintenance_window",
+          "time_varying_demand"
+        ],
+        "seeds": [
+          5000,
+          5001,
+          5002,
+          5003
+        ],
+        "policy_top1_matches_measured_best_pct": 26.97,
+        "policy_top1_score_tied_pct": 37.08,
+        "mean_regret_vs_best": 17.191,
+        "median_regret_vs_best": 6.0,
+        "baseline_mean_regret_vs_best": 23.652,
+        "cpsat_mean_regret_vs_best": 18.919,
+        "mean_policy_score": 312.202,
+        "mean_baseline_score": 318.663,
+        "mean_cpsat_score": 197.189,
+        "mean_policy_total_delay_min": 95.06,
+        "mean_policy_residual_conflicts": 10.08,
+        "mean_reward": -0.0079,
+        "mean_eligible_candidates": 8.35,
+        "inference_time_ms_mean": 0.1001,
+        "inference_time_ms_p95": 0.1401,
+        "violation_attempts": 0,
+        "candidate_filter_rejections": 0,
+        "per_scenario": {
+          "cascading_delay": {
+            "decisions": 16,
+            "top1_pct": 75.0,
+            "top1_score_tied_pct": 75.0
+          },
+          "disruption_recovery": {
+            "decisions": 9,
+            "top1_pct": 11.11,
+            "top1_score_tied_pct": 33.33
+          },
+          "double_line_overtaking": {
+            "decisions": 16,
+            "top1_pct": 31.25,
+            "top1_score_tied_pct": 50.0
+          },
+          "junction_congestion": {
+            "decisions": 16,
+            "top1_pct": 37.5,
+            "top1_score_tied_pct": 43.75
+          },
+          "maintenance_window": {
+            "decisions": 16,
+            "top1_pct": 0.0,
+            "top1_score_tied_pct": 18.75
+          },
+          "time_varying_demand": {
+            "decisions": 16,
+            "top1_pct": 0.0,
+            "top1_score_tied_pct": 0.0
+          }
+        },
+        "measurement_note": "All evaluation values are measured on synthetic cloned simulations. Scores are weighted delay plus residual-conflict penalty; lower is better. Regret is the chosen score minus the best measured eligible score at the same state. The strict top-1 metric requires the exact candidate id; policy_top1_score_tied_pct counts any candidate whose measured score ties the best, which is the fairer comparison when actions are operationally equivalent. Violation attempts are actions the policy selected that failed the independent validator; candidates are filtered before ranking, so this should be zero. Mean score fields are descriptive and the CP-SAT mean covers only states where a CP-SAT candidate existed; compare regret instead. The baseline_* fields refer to the separate baseline_rank heuristic, not to the PPO reference checkpoint; paired comparisons use the reference block."
+      },
+      "regret_delta_vs_reference": 0.0,
+      "regret_difference_vs_reference": {
+        "definition": "candidate regret minus reference regret; negative means the candidate is better",
+        "n": 89,
+        "mean": 0.0,
+        "std": 0.0,
+        "std_error": 0.0,
+        "ci95_low": 0.0,
+        "ci95_high": 0.0,
+        "t_statistic": null,
+        "p_value_normal_approx": null,
+        "effect_size_dz": null,
+        "sign_test": {
+          "n": 0,
+          "positive": 0,
+          "negative": 0,
+          "ties": 89,
+          "p_value_two_sided": null,
+          "favours_candidate": false
+        },
+        "mde_80pct_power": 0.0,
+        "mde_90pct_power": 0.0,
+        "n_for_observed_effect_80pct_power": null,
+        "n_for_ci_half_width_1_point": null,
+        "samples": 5000,
+        "alpha": 0.05,
+        "seed": 20261210,
+        "ci_excludes_zero": false,
+        "sign_test_ok": true,
+        "credible_improvement": false
+      },
+      "deterministic_selection": {
+        "definition": "The pipeline's primary recommendation sorts eligible candidates by measured score and selects the minimum. It therefore attains zero regret on these states and is the ceiling for this objective.",
+        "mean_score": 295.011,
+        "mean_total_delay_min": 95.13,
+        "mean_residual_conflicts": 7.89,
+        "mean_regret_vs_best": 0.0
+      },
+      "per_scenario_delta_vs_reference": {
+        "cascading_delay": {
+          "decisions": 16,
+          "mean_score_delta": 0.0,
+          "mean_reference_score": 252.5,
+          "relative_delta_pct": 0.0,
+          "candidate_better": 0,
+          "candidate_worse": 0,
+          "candidate_tied": 16
+        },
+        "disruption_recovery": {
+          "decisions": 9,
+          "mean_score_delta": 0.0,
+          "mean_reference_score": 140.778,
+          "relative_delta_pct": 0.0,
+          "candidate_better": 0,
+          "candidate_worse": 0,
+          "candidate_tied": 9
+        },
+        "double_line_overtaking": {
+          "decisions": 16,
+          "mean_score_delta": 0.0,
+          "mean_reference_score": 146.688,
+          "relative_delta_pct": 0.0,
+          "candidate_better": 0,
+          "candidate_worse": 0,
+          "candidate_tied": 16
+        },
+        "junction_congestion": {
+          "decisions": 16,
+          "mean_score_delta": 0.0,
+          "mean_reference_score": 187.25,
+          "relative_delta_pct": 0.0,
+          "candidate_better": 0,
+          "candidate_worse": 0,
+          "candidate_tied": 16
+        },
+        "maintenance_window": {
+          "decisions": 16,
+          "mean_score_delta": 0.0,
+          "mean_reference_score": 95.688,
+          "relative_delta_pct": 0.0,
+          "candidate_better": 0,
+          "candidate_worse": 0,
+          "candidate_tied": 16
+        },
+        "time_varying_demand": {
+          "decisions": 16,
+          "mean_score_delta": 0.0,
+          "mean_reference_score": 975.312,
+          "relative_delta_pct": 0.0,
+          "candidate_better": 0,
+          "candidate_worse": 0,
+          "candidate_tied": 16
+        }
+      },
+      "per_state": [
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5000,
+          "step": 0,
+          "candidate_score": 157.0,
+          "reference_score": 157.0,
+          "best_score": 106.0,
+          "candidate_regret": 51.0,
+          "reference_regret": 51.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5000,
+          "step": 1,
+          "candidate_score": 152.0,
+          "reference_score": 152.0,
+          "best_score": 118.0,
+          "candidate_regret": 34.0,
+          "reference_regret": 34.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5000,
+          "step": 2,
+          "candidate_score": 142.0,
+          "reference_score": 142.0,
+          "best_score": 142.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5000,
+          "step": 3,
+          "candidate_score": 134.0,
+          "reference_score": 134.0,
+          "best_score": 134.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5001,
+          "step": 0,
+          "candidate_score": 157.0,
+          "reference_score": 157.0,
+          "best_score": 106.0,
+          "candidate_regret": 51.0,
+          "reference_regret": 51.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5001,
+          "step": 1,
+          "candidate_score": 152.0,
+          "reference_score": 152.0,
+          "best_score": 118.0,
+          "candidate_regret": 34.0,
+          "reference_regret": 34.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5001,
+          "step": 2,
+          "candidate_score": 142.0,
+          "reference_score": 142.0,
+          "best_score": 142.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5001,
+          "step": 3,
+          "candidate_score": 134.0,
+          "reference_score": 134.0,
+          "best_score": 134.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5002,
+          "step": 0,
+          "candidate_score": 157.0,
+          "reference_score": 157.0,
+          "best_score": 106.0,
+          "candidate_regret": 51.0,
+          "reference_regret": 51.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5002,
+          "step": 1,
+          "candidate_score": 152.0,
+          "reference_score": 152.0,
+          "best_score": 118.0,
+          "candidate_regret": 34.0,
+          "reference_regret": 34.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5002,
+          "step": 2,
+          "candidate_score": 142.0,
+          "reference_score": 142.0,
+          "best_score": 142.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5002,
+          "step": 3,
+          "candidate_score": 134.0,
+          "reference_score": 134.0,
+          "best_score": 134.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5003,
+          "step": 0,
+          "candidate_score": 164.0,
+          "reference_score": 164.0,
+          "best_score": 106.0,
+          "candidate_regret": 58.0,
+          "reference_regret": 58.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5003,
+          "step": 1,
+          "candidate_score": 152.0,
+          "reference_score": 152.0,
+          "best_score": 118.0,
+          "candidate_regret": 34.0,
+          "reference_regret": 34.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5003,
+          "step": 2,
+          "candidate_score": 142.0,
+          "reference_score": 142.0,
+          "best_score": 142.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "double_line_overtaking",
+          "seed": 5003,
+          "step": 3,
+          "candidate_score": 134.0,
+          "reference_score": 134.0,
+          "best_score": 134.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5000,
+          "step": 0,
+          "candidate_score": 204.0,
+          "reference_score": 204.0,
+          "best_score": 178.0,
+          "candidate_regret": 26.0,
+          "reference_regret": 26.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5000,
+          "step": 1,
+          "candidate_score": 193.0,
+          "reference_score": 193.0,
+          "best_score": 193.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5000,
+          "step": 2,
+          "candidate_score": 178.0,
+          "reference_score": 178.0,
+          "best_score": 178.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5000,
+          "step": 3,
+          "candidate_score": 175.0,
+          "reference_score": 175.0,
+          "best_score": 175.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5001,
+          "step": 0,
+          "candidate_score": 206.0,
+          "reference_score": 206.0,
+          "best_score": 181.0,
+          "candidate_regret": 25.0,
+          "reference_regret": 25.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5001,
+          "step": 1,
+          "candidate_score": 193.0,
+          "reference_score": 193.0,
+          "best_score": 188.0,
+          "candidate_regret": 5.0,
+          "reference_regret": 5.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5001,
+          "step": 2,
+          "candidate_score": 188.0,
+          "reference_score": 188.0,
+          "best_score": 183.0,
+          "candidate_regret": 5.0,
+          "reference_regret": 5.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5001,
+          "step": 3,
+          "candidate_score": 175.0,
+          "reference_score": 175.0,
+          "best_score": 175.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5002,
+          "step": 0,
+          "candidate_score": 206.0,
+          "reference_score": 206.0,
+          "best_score": 182.0,
+          "candidate_regret": 24.0,
+          "reference_regret": 24.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5002,
+          "step": 1,
+          "candidate_score": 193.0,
+          "reference_score": 193.0,
+          "best_score": 188.0,
+          "candidate_regret": 5.0,
+          "reference_regret": 5.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5002,
+          "step": 2,
+          "candidate_score": 190.0,
+          "reference_score": 190.0,
+          "best_score": 183.0,
+          "candidate_regret": 7.0,
+          "reference_regret": 7.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5002,
+          "step": 3,
+          "candidate_score": 163.0,
+          "reference_score": 163.0,
+          "best_score": 163.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5003,
+          "step": 0,
+          "candidate_score": 206.0,
+          "reference_score": 206.0,
+          "best_score": 183.0,
+          "candidate_regret": 23.0,
+          "reference_regret": 23.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5003,
+          "step": 1,
+          "candidate_score": 188.0,
+          "reference_score": 188.0,
+          "best_score": 188.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5003,
+          "step": 2,
+          "candidate_score": 175.0,
+          "reference_score": 175.0,
+          "best_score": 165.0,
+          "candidate_regret": 10.0,
+          "reference_regret": 10.0
+        },
+        {
+          "scenario": "junction_congestion",
+          "seed": 5003,
+          "step": 3,
+          "candidate_score": 163.0,
+          "reference_score": 163.0,
+          "best_score": 163.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5000,
+          "step": 0,
+          "candidate_score": 111.0,
+          "reference_score": 111.0,
+          "best_score": 81.0,
+          "candidate_regret": 30.0,
+          "reference_regret": 30.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5000,
+          "step": 1,
+          "candidate_score": 81.0,
+          "reference_score": 81.0,
+          "best_score": 69.0,
+          "candidate_regret": 12.0,
+          "reference_regret": 12.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5000,
+          "step": 2,
+          "candidate_score": 83.0,
+          "reference_score": 83.0,
+          "best_score": 73.0,
+          "candidate_regret": 10.0,
+          "reference_regret": 10.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5000,
+          "step": 3,
+          "candidate_score": 108.0,
+          "reference_score": 108.0,
+          "best_score": 103.0,
+          "candidate_regret": 5.0,
+          "reference_regret": 5.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5001,
+          "step": 0,
+          "candidate_score": 111.0,
+          "reference_score": 111.0,
+          "best_score": 81.0,
+          "candidate_regret": 30.0,
+          "reference_regret": 30.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5001,
+          "step": 1,
+          "candidate_score": 81.0,
+          "reference_score": 81.0,
+          "best_score": 66.0,
+          "candidate_regret": 15.0,
+          "reference_regret": 15.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5001,
+          "step": 2,
+          "candidate_score": 85.0,
+          "reference_score": 85.0,
+          "best_score": 75.0,
+          "candidate_regret": 10.0,
+          "reference_regret": 10.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5001,
+          "step": 3,
+          "candidate_score": 105.0,
+          "reference_score": 105.0,
+          "best_score": 105.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5002,
+          "step": 0,
+          "candidate_score": 111.0,
+          "reference_score": 111.0,
+          "best_score": 81.0,
+          "candidate_regret": 30.0,
+          "reference_regret": 30.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5002,
+          "step": 1,
+          "candidate_score": 81.0,
+          "reference_score": 81.0,
+          "best_score": 68.0,
+          "candidate_regret": 13.0,
+          "reference_regret": 13.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5002,
+          "step": 2,
+          "candidate_score": 87.0,
+          "reference_score": 87.0,
+          "best_score": 77.0,
+          "candidate_regret": 10.0,
+          "reference_regret": 10.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5002,
+          "step": 3,
+          "candidate_score": 107.0,
+          "reference_score": 107.0,
+          "best_score": 107.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5003,
+          "step": 0,
+          "candidate_score": 106.0,
+          "reference_score": 106.0,
+          "best_score": 81.0,
+          "candidate_regret": 25.0,
+          "reference_regret": 25.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5003,
+          "step": 1,
+          "candidate_score": 76.0,
+          "reference_score": 76.0,
+          "best_score": 69.0,
+          "candidate_regret": 7.0,
+          "reference_regret": 7.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5003,
+          "step": 2,
+          "candidate_score": 89.0,
+          "reference_score": 89.0,
+          "best_score": 79.0,
+          "candidate_regret": 10.0,
+          "reference_regret": 10.0
+        },
+        {
+          "scenario": "maintenance_window",
+          "seed": 5003,
+          "step": 3,
+          "candidate_score": 109.0,
+          "reference_score": 109.0,
+          "best_score": 109.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5000,
+          "step": 0,
+          "candidate_score": 241.0,
+          "reference_score": 241.0,
+          "best_score": 235.0,
+          "candidate_regret": 6.0,
+          "reference_regret": 6.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5000,
+          "step": 1,
+          "candidate_score": 265.0,
+          "reference_score": 265.0,
+          "best_score": 265.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5000,
+          "step": 2,
+          "candidate_score": 253.0,
+          "reference_score": 253.0,
+          "best_score": 253.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5000,
+          "step": 3,
+          "candidate_score": 251.0,
+          "reference_score": 251.0,
+          "best_score": 251.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5001,
+          "step": 0,
+          "candidate_score": 241.0,
+          "reference_score": 241.0,
+          "best_score": 235.0,
+          "candidate_regret": 6.0,
+          "reference_regret": 6.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5001,
+          "step": 1,
+          "candidate_score": 265.0,
+          "reference_score": 265.0,
+          "best_score": 265.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5001,
+          "step": 2,
+          "candidate_score": 253.0,
+          "reference_score": 253.0,
+          "best_score": 253.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5001,
+          "step": 3,
+          "candidate_score": 251.0,
+          "reference_score": 251.0,
+          "best_score": 251.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5002,
+          "step": 0,
+          "candidate_score": 241.0,
+          "reference_score": 241.0,
+          "best_score": 235.0,
+          "candidate_regret": 6.0,
+          "reference_regret": 6.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5002,
+          "step": 1,
+          "candidate_score": 265.0,
+          "reference_score": 265.0,
+          "best_score": 265.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5002,
+          "step": 2,
+          "candidate_score": 253.0,
+          "reference_score": 253.0,
+          "best_score": 253.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5002,
+          "step": 3,
+          "candidate_score": 251.0,
+          "reference_score": 251.0,
+          "best_score": 251.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5003,
+          "step": 0,
+          "candidate_score": 241.0,
+          "reference_score": 241.0,
+          "best_score": 235.0,
+          "candidate_regret": 6.0,
+          "reference_regret": 6.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5003,
+          "step": 1,
+          "candidate_score": 265.0,
+          "reference_score": 265.0,
+          "best_score": 265.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5003,
+          "step": 2,
+          "candidate_score": 253.0,
+          "reference_score": 253.0,
+          "best_score": 253.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "cascading_delay",
+          "seed": 5003,
+          "step": 3,
+          "candidate_score": 251.0,
+          "reference_score": 251.0,
+          "best_score": 251.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "disruption_recovery",
+          "seed": 5000,
+          "step": 2,
+          "candidate_score": 141.0,
+          "reference_score": 141.0,
+          "best_score": 140.0,
+          "candidate_regret": 1.0,
+          "reference_regret": 1.0
+        },
+        {
+          "scenario": "disruption_recovery",
+          "seed": 5000,
+          "step": 3,
+          "candidate_score": 126.0,
+          "reference_score": 126.0,
+          "best_score": 125.0,
+          "candidate_regret": 1.0,
+          "reference_regret": 1.0
+        },
+        {
+          "scenario": "disruption_recovery",
+          "seed": 5001,
+          "step": 2,
+          "candidate_score": 141.0,
+          "reference_score": 141.0,
+          "best_score": 140.0,
+          "candidate_regret": 1.0,
+          "reference_regret": 1.0
+        },
+        {
+          "scenario": "disruption_recovery",
+          "seed": 5001,
+          "step": 3,
+          "candidate_score": 126.0,
+          "reference_score": 126.0,
+          "best_score": 125.0,
+          "candidate_regret": 1.0,
+          "reference_regret": 1.0
+        },
+        {
+          "scenario": "disruption_recovery",
+          "seed": 5002,
+          "step": 1,
+          "candidate_score": 167.0,
+          "reference_score": 167.0,
+          "best_score": 167.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "disruption_recovery",
+          "seed": 5002,
+          "step": 2,
+          "candidate_score": 152.0,
+          "reference_score": 152.0,
+          "best_score": 152.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "disruption_recovery",
+          "seed": 5002,
+          "step": 3,
+          "candidate_score": 152.0,
+          "reference_score": 152.0,
+          "best_score": 152.0,
+          "candidate_regret": 0.0,
+          "reference_regret": 0.0
+        },
+        {
+          "scenario": "disruption_recovery",
+          "seed": 5003,
+          "step": 2,
+          "candidate_score": 136.0,
+          "reference_score": 136.0,
+          "best_score": 130.0,
+          "candidate_regret": 6.0,
+          "reference_regret": 6.0
+        },
+        {
+          "scenario": "disruption_recovery",
+          "seed": 5003,
+          "step": 3,
+          "candidate_score": 126.0,
+          "reference_score": 126.0,
+          "best_score": 125.0,
+          "candidate_regret": 1.0,
+          "reference_regret": 1.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5000,
+          "step": 0,
+          "candidate_score": 572.0,
+          "reference_score": 572.0,
+          "best_score": 540.0,
+          "candidate_regret": 32.0,
+          "reference_regret": 32.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5000,
+          "step": 1,
+          "candidate_score": 814.0,
+          "reference_score": 814.0,
+          "best_score": 693.0,
+          "candidate_regret": 121.0,
+          "reference_regret": 121.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5000,
+          "step": 2,
+          "candidate_score": 1056.0,
+          "reference_score": 1056.0,
+          "best_score": 1041.0,
+          "candidate_regret": 15.0,
+          "reference_regret": 15.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5000,
+          "step": 3,
+          "candidate_score": 1347.0,
+          "reference_score": 1347.0,
+          "best_score": 1319.0,
+          "candidate_regret": 28.0,
+          "reference_regret": 28.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5001,
+          "step": 0,
+          "candidate_score": 590.0,
+          "reference_score": 590.0,
+          "best_score": 558.0,
+          "candidate_regret": 32.0,
+          "reference_regret": 32.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5001,
+          "step": 1,
+          "candidate_score": 826.0,
+          "reference_score": 826.0,
+          "best_score": 702.0,
+          "candidate_regret": 124.0,
+          "reference_regret": 124.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5001,
+          "step": 2,
+          "candidate_score": 1087.0,
+          "reference_score": 1087.0,
+          "best_score": 1070.0,
+          "candidate_regret": 17.0,
+          "reference_regret": 17.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5001,
+          "step": 3,
+          "candidate_score": 1366.0,
+          "reference_score": 1366.0,
+          "best_score": 1338.0,
+          "candidate_regret": 28.0,
+          "reference_regret": 28.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5002,
+          "step": 0,
+          "candidate_score": 608.0,
+          "reference_score": 608.0,
+          "best_score": 576.0,
+          "candidate_regret": 32.0,
+          "reference_regret": 32.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5002,
+          "step": 1,
+          "candidate_score": 845.0,
+          "reference_score": 845.0,
+          "best_score": 718.0,
+          "candidate_regret": 127.0,
+          "reference_regret": 127.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5002,
+          "step": 2,
+          "candidate_score": 1104.0,
+          "reference_score": 1104.0,
+          "best_score": 1086.0,
+          "candidate_regret": 18.0,
+          "reference_regret": 18.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5002,
+          "step": 3,
+          "candidate_score": 1387.0,
+          "reference_score": 1387.0,
+          "best_score": 1361.0,
+          "candidate_regret": 26.0,
+          "reference_regret": 26.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5003,
+          "step": 0,
+          "candidate_score": 626.0,
+          "reference_score": 626.0,
+          "best_score": 594.0,
+          "candidate_regret": 32.0,
+          "reference_regret": 32.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5003,
+          "step": 1,
+          "candidate_score": 851.0,
+          "reference_score": 851.0,
+          "best_score": 721.0,
+          "candidate_regret": 130.0,
+          "reference_regret": 130.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5003,
+          "step": 2,
+          "candidate_score": 1118.0,
+          "reference_score": 1118.0,
+          "best_score": 1093.0,
+          "candidate_regret": 25.0,
+          "reference_regret": 25.0
+        },
+        {
+          "scenario": "time_varying_demand",
+          "seed": 5003,
+          "step": 3,
+          "candidate_score": 1408.0,
+          "reference_score": 1408.0,
+          "best_score": 1384.0,
+          "candidate_regret": 24.0,
+          "reference_regret": 24.0
+        }
+      ],
+      "top1_delta_vs_reference": 4.49,
+      "same_states": true
+    },
+    "improvement_demonstrated": false,
+    "promotion_evidence": {
+      "metric": "paired mean regret vs best (lower is better)",
+      "candidate": 17.191,
+      "reference": 17.191,
+      "regret_difference_ci95": [
+        0.0,
+        0.0
+      ],
+      "sign_test_p_value": null,
+      "minimum_detectable_effect_80pct_power": 0.0,
+      "credible_improvement": false,
+      "improvement_demonstrated": false,
+      "note": "A candidate may only replace the deployed checkpoint when the paired regret difference is negative, its 95% bootstrap confidence interval excludes zero, and (when there are at least 10 non-tied pairs) an exact sign test favours the candidate at p < 0.05. The deterministic selection already attains zero regret under this objective and is reported as the ceiling."
+    },
+    "held_out_scenarios": [
+      "double_line_overtaking",
+      "junction_congestion",
+      "maintenance_window",
+      "cascading_delay",
+      "disruption_recovery",
+      "time_varying_demand"
+    ],
+    "train_scenarios": [
+      "normal_traffic",
+      "evening_peak",
+      "single_line_meet",
+      "delayed_express",
+      "block_closure",
+      "platform_outage",
+      "priority_train"
+    ],
+    "leakage_check": {
+      "train_and_eval_disjoint": true,
+      "note": "Held-out scenarios are never used for training or reward shaping. Different seeds alone would measure stability, not generalisation."
+    },
+    "reference_artifact_metrics": {
+      "decisions": 102,
+      "skipped": 8,
+      "scenarios": [
+        "block_closure",
+        "delayed_express",
+        "evening_peak",
+        "normal_traffic",
+        "platform_outage",
+        "priority_train",
+        "single_line_meet"
+      ],
+      "seeds": [
+        5000,
+        5001,
+        5002,
+        5003
+      ],
+      "policy_top1_matches_measured_best_pct": 55.88,
+      "mean_regret_vs_best": 19.51,
+      "baseline_mean_regret_vs_best": 21.422,
+      "cpsat_mean_regret_vs_best": 31.214,
+      "mean_policy_score": 323.049,
+      "mean_baseline_score": 324.961,
+      "mean_cpsat_score": 161.8,
+      "mean_policy_total_delay_min": 103.98,
+      "mean_policy_residual_conflicts": 4.61,
+      "measurement_note": "All evaluation values are measured on synthetic cloned simulations. Scores are weighted delay plus residual-conflict penalty; lower is better. Regret is the chosen score minus the best measured eligible score at the same state. Mean score fields are descriptive and the CP-SAT mean covers only states where a CP-SAT candidate existed; compare regret instead."
+    },
+    "promotion_assessment": {
+      "decision": "DO_NOT_PROMOTE",
+      "baseline_checkpoint_replaced": false,
+      "recommended": false,
+      "reasons": [
+        "Paired regret is identical to the reference; no improvement.",
+        "Candidate mean score 312.202 is more than 5% above the pipeline's deterministic selection 295.011.",
+        "Mean inference time rose from 0.1001 to 0.3136 ms."
+      ],
+      "evidence": {
+        "paired_states": 89,
+        "regret_difference_mean": 0.0,
+        "regret_difference_ci95": [
+          0.0,
+          0.0
+        ],
+        "sign_test_p_value": null,
+        "effect_size_dz": null,
+        "minimum_detectable_effect_80pct_power": 0.0,
+        "deterministic_margin_pct": 5.827
+      },
+      "thresholds": {
+        "paired_regret": "strictly lower than reference, with a 95% bootstrap confidence interval that excludes zero",
+        "sign_test": "exact sign test favours the candidate at p < 0.05 when there are at least 10 non-tied pairs",
+        "mean_delay": "no more than 5% above reference",
+        "mean_score_vs_deterministic_selection": "no more than 5% above the pipeline's deterministic selection",
+        "per_family_score_regression": "no held-out family more than 5% above its reference mean score",
+        "mean_inference_ms": "no more than 3x reference"
+      }
+    }
+  },
+  "limitations": [
+    "Trained and evaluated only on synthetic simulation data.",
+    "The policy ranks pre-validated candidates; it cannot create or execute actions.",
+    "Policy probabilities are sampling scores, not calibrated operational confidence.",
+    "Evaluation uses held-out scenario families, but the held-out set is still small and synthetic; it is not evidence of real-world generalisation.",
+    "Lower scores are better; regret is the comparable metric. Operational decisions remain human.",
+    "This candidate artifact must not replace the baseline checkpoint unless the paired regret improvement is statistically credible and its mean score is not materially above the pipeline's deterministic selection."
+  ],
+  "promotion": {
+    "baseline_checkpoint_replaced": false,
+    "recommended": false,
+    "reasons": [
+      "Paired regret is identical to the reference; no improvement.",
+      "Candidate mean score 312.202 is more than 5% above the pipeline's deterministic selection 295.011.",
+      "Mean inference time rose from 0.1001 to 0.3136 ms."
+    ],
+    "rule": "Replace backend/ml/artifacts/ppo_policy.pt only if (1) the 95% paired bootstrap interval of the regret difference excludes zero, (2) the exact sign test favours the candidate at p < 0.05 when there are at least 10 non-tied pairs, (3) mean measured delay does not rise by more than 5% versus the reference, (4) mean score is not more than 5% above the pipeline's deterministic selection (the zero-regret ceiling for this objective), (5) no held-out family regresses more than 5%, and (6) inference time stays acceptable. Promotion always requires engineering review and never happens automatically."
+  }
+}

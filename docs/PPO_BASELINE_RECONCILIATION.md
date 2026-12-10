@@ -79,3 +79,70 @@ To establish true, scientifically valid comparisons, both the original Version 1
 2. **On identical held-out scenarios**, Candidate V2 achieves **61.80% Top-1 match** versus Baseline V1's **25.84%**, representing a true, statistically significant 35.96% gain ($\chi^2 = 46.74, p < 10^{-11}$).
 3. **Residual conflict reduction is the most significant operational improvement**: Candidate V2 reduces residual conflicts by **86.2%** (from 10.08 down to 1.39) on held-out scenarios, and by **89.8%** on in-distribution scenarios.
 4. **Hard-constraint filtering is 100% effective**: In both models across all evaluation states, zero constraint violations occurred because candidates are filtered by the independent domain validator prior to policy ranking.
+
+---
+
+## 5. Post-hoc Correction (2026-12)
+
+Two measurement problems were found after this report was written. They do not
+change the direction of the result, but they change the numbers and one claim.
+
+1. **The held-out comparison was not made on identical states.** The evaluation
+   code ran each policy through its own rollout. After the first decision the
+   trajectories diverge, so the two policies were not scored on the same states
+   despite the wording above. A paired protocol now records one fixed set of
+   decision states with a driver policy and scores every policy on those exact
+   states. See `docs/PPO_TRAINING_AND_EVALUATION.md` section 4.2.
+
+2. **Offline evaluation could be silently truncated by feed freshness.** The
+   synthetic signalling feed used by the pipeline ages with wall-clock time. Long
+   runs exceeded the freshness TTL, after which the data-quality gate withheld
+   every recommendation. See
+   `docs/OFFLINE_EVALUATION_FEED_FRESHNESS_FIX.md`.
+
+Corrected paired comparison (baseline checkpoint as driver, 4 seeds, 6 held-out
+scenarios, 89 states):
+
+| Metric | Baseline V1 | Candidate V2 |
+|---|---:|---:|
+| Top-1 match | 26.97% | **43.82%** |
+| Mean regret | 17.191 | **16.933** |
+| Median regret | 6.000 | **5.000** |
+| Mean total delay | **95.06 min** | 109.24 min |
+| Mean residual conflicts | 10.08 | **5.03** |
+
+The Top-1 row is exact-id. Counting equal-score ties as matches gives 37.08% for
+the baseline and 43.82% for the candidate (a 6.74 pp gap). Regret is the
+promotion metric and is unaffected by tie handling.
+
+The candidate still reduces residual conflicts and improves top-1 and regret on
+identical states, but it accepts more raw delay. The earlier claims of
+"statistically significant" superiority and an 86% conflict reduction should be
+read as directionally correct but numerically superseded. The candidate is **not
+promoted**, because delay regressed by more than the 5% materiality threshold.
+
+**Further correction (2026-12-10):** the regret improvement in the table above
+is not a robust ranking gain. Mean measured score moved by only −0.26 points,
+43 of 89 paired states got worse, and 44.9% of the total gain came from five
+decisions. The cause was a training reward that double-counted residual conflicts
+already present in the measured score, plus a CP-SAT source shortcut learned from
+the training distribution. Correcting the reward removes the delay regression but
+produces a policy that matches the no-op baseline rather than improving it. See
+`docs/PPO_DELAY_REGRESSION_INVESTIGATION.md` for the full analysis and the new
+diagnostic artifact `backend/ml/artifacts/v2_rewardfix/`.
+
+**Final decision (2026-12-10):** the 0.258-point regret gain is not statistically
+credible either. Its 95% paired bootstrap interval is −8.618 to +7.753 (5,000
+resamples), so it includes zero; the exact sign test also fails (37 better, 43
+worse, 9 tied, p=0.576), and the effect size is d_z=−0.0065. Promotion now
+requires the interval to exclude zero, the sign test to agree, no family to
+regress more than 5%, and the mean score to stay within 5% of the pipeline's
+deterministic selection, which has zero regret by construction. Both current
+candidates fail: 2.0.0 regresses by +8.12% on `cascading_delay` and +15.72% on
+`junction_congestion`, while 2.1.0 only ties the baseline and remains 5.83% above
+the ceiling. PPO is therefore retained as a clearly labelled, non-primary
+alternative and removed from the promotion path. The deterministic
+score-minimising recommendation remains the recommendation of record. The
+machine-checked gate lives in `_assess_promotion` in
+`backend/ml/train_ppo.py`; the full decision record is
+`docs/PPO_PROMOTION_DECISION.md`.
