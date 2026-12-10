@@ -152,6 +152,42 @@ def test_ppo_reward_prefers_lowest_score_over_fewest_conflicts():
     assert _reward(lowest_score, eligible) > _reward(fewest_conflicts, eligible)
 
 
+def test_summarise_rows_reports_score_tied_top1_separately():
+    """Strict top-1 must not hide operationally equivalent score ties."""
+    from ml.train_ppo import _summarise_rows
+
+    base = {
+        "scenario": "s",
+        "seed": 1,
+        "best_score": 10.0,
+        "baseline_score": 10.0,
+        "cpsat_score": None,
+        "policy_delay": 0.0,
+        "policy_residual": 0,
+        "reward": 0.0,
+        "eligible_candidates": 2,
+    }
+    rows = [
+        {**base, "policy_score": 10.0, "policy_top1_is_best": False},
+        {**base, "policy_score": 20.0, "policy_top1_is_best": False},
+    ]
+    result = _summarise_rows(
+        rows,
+        label="test",
+        skipped=0,
+        scenarios=["s"],
+        seeds=[1],
+        inference_times=[0.1],
+        violation_attempts=0,
+        rejected_candidates=0,
+        protocol_note="test",
+    )
+    assert result["policy_top1_matches_measured_best_pct"] == 0.0
+    assert result["policy_top1_score_tied_pct"] == 50.0
+    assert result["per_scenario"]["s"]["top1_pct"] == 0.0
+    assert result["per_scenario"]["s"]["top1_score_tied_pct"] == 50.0
+
+
 def test_ppo_record_reward_matches_live_reward():
     from ml.train_ppo import _reward, _reward_from_record
 

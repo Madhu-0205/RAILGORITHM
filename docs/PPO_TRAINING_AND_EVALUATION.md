@@ -110,6 +110,12 @@ scenario families.
 | Constraint-violation attempts | 0 | 0 | none |
 | Ineligible candidates filtered | 8 | 8 | validation gate active |
 
+The Top-1 row is the strict exact-id metric. 39 of the 89 states have multiple
+candidates tied at the best measured score; counting a score tie as a match gives
+37.08% for the baseline and 43.82% for the candidate, so the top-1 gap is
+6.74 pp, not 16.85 pp. Regret is unaffected and remains the promotion metric.
+New runs report both the strict and tie-aware figures.
+
 The candidate ranks the best measurable candidate more often and roughly halves
 residual conflicts. It also accepts **more raw delay** to get there, because the
 weighted score includes a conflict penalty. That trade-off is material and is not

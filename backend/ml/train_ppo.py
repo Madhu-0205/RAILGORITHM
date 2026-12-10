@@ -344,6 +344,10 @@ def _summarise_rows(
     policy_scores = np.asarray([row["policy_score"] for row in rows])
     best_scores = np.asarray([row["best_score"] for row in rows])
     baseline_scores = np.asarray([row["baseline_score"] for row in rows])
+    # Exact-id top-1 undercounts states where several candidates tie at the
+    # best measured score. Report the tie-aware variant alongside it; regret is
+    # still the promotion metric.
+    top1_score_tied = np.isclose(policy_scores, best_scores, rtol=0.0, atol=1e-6)
     cpsat_rows = [row for row in rows if row["cpsat_score"] is not None]
     cpsat_scores = np.asarray([row["cpsat_score"] for row in cpsat_rows])
     cpsat_regrets = np.asarray(
@@ -358,6 +362,9 @@ def _summarise_rows(
         "seeds": seeds,
         "policy_top1_matches_measured_best_pct": round(
             100 * sum(row["policy_top1_is_best"] for row in rows) / len(rows), 2
+        ),
+        "policy_top1_score_tied_pct": round(
+            100 * float(np.mean(top1_score_tied)), 2
         ),
         "mean_regret_vs_best": round(float(np.mean(policy_scores - best_scores)), 3),
         "median_regret_vs_best": round(
@@ -407,6 +414,16 @@ def _summarise_rows(
                     / max(1, sum(1 for row in rows if row["scenario"] == scenario)),
                     2,
                 ),
+                "top1_score_tied_pct": round(
+                    100
+                    * sum(
+                        1
+                        for index, row in enumerate(rows)
+                        if row["scenario"] == scenario and top1_score_tied[index]
+                    )
+                    / max(1, sum(1 for row in rows if row["scenario"] == scenario)),
+                    2,
+                ),
             }
             for scenario in sorted({row["scenario"] for row in rows})
         },
@@ -414,7 +431,10 @@ def _summarise_rows(
             "All evaluation values are measured on synthetic cloned simulations. "
             "Scores are weighted delay plus residual-conflict penalty; lower is better. "
             "Regret is the chosen score minus the best measured eligible score at the "
-            "same state. Violation attempts are actions the policy selected that failed "
+            "same state. The strict top-1 metric requires the exact candidate id; "
+            "policy_top1_score_tied_pct counts any candidate whose measured score ties "
+            "the best, which is the fairer comparison when actions are operationally "
+            "equivalent. Violation attempts are actions the policy selected that failed "
             "the independent validator; candidates are filtered before ranking, so this "
             "should be zero. Mean score fields are descriptive and the CP-SAT mean covers "
             "only states where a CP-SAT candidate existed; compare regret instead."

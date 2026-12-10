@@ -111,6 +111,10 @@ scenarios, 89 states):
 | Mean total delay | **95.06 min** | 109.24 min |
 | Mean residual conflicts | 10.08 | **5.03** |
 
+The Top-1 row is exact-id. Counting equal-score ties as matches gives 37.08% for
+the baseline and 43.82% for the candidate (a 6.74 pp gap). Regret is the
+promotion metric and is unaffected by tie handling.
+
 The candidate still reduces residual conflicts and improves top-1 and regret on
 identical states, but it accepts more raw delay. The earlier claims of
 "statistically significant" superiority and an 86% conflict reduction should be

@@ -202,6 +202,17 @@ The mean improvement is carried by a handful of decisions while two families
 regress consistently. A promotion decision based only on the mean paired regret
 would have been fragile even without the delay check.
 
+### 5.1 Top-1 is sensitive to equal-score ties
+
+The strict top-1 metric requires the exact candidate id. 39 of 89 paired states
+have more than one candidate tied at the best measured score, so choosing an
+operationally equivalent tied action is counted as a miss. Counting score ties
+as matches changes the baseline from 26.97% to 37.08% while leaving the
+candidate at 43.82%, shrinking the reported top-1 gap from 16.85 pp to 6.74 pp.
+Regret is unaffected and remains the promotion metric. New evaluation runs now
+report both `policy_top1_matches_measured_best_pct` (strict id) and
+`policy_top1_score_tied_pct` (tie-aware, the fairer operational comparison).
+
 ---
 
 ## 6. Finding 4 — correcting the reward removes the regression but not the weakness
@@ -332,6 +343,9 @@ remains `backend/ml/artifacts/ppo_policy.pt`
 - `backend/ml/artifacts/v2_rewardfix/`: diagnostic 2.1.0 artifact and metrics.
 - `backend/ml/reports/v2_rewardfix_ppo.json`: independent benchmark for 2.1.0.
 - `backend/ml/diagnose_ppo_tradeoff.py`: reproducible paired decomposition tool.
+- `_summarise_rows` now reports a tie-aware `policy_top1_score_tied_pct`
+  alongside the strict exact-id metric, because 39 of 89 states have
+  equal-score ties.
 - `backend/tests/conftest.py`: autouse refresh of the synthetic feed so test
   outcomes do not depend on wall-clock suite duration.
 - This document, plus corrections in `docs/PPO_TRAINING_AND_EVALUATION.md`,

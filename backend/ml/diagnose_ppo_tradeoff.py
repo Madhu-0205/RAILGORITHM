@@ -193,6 +193,33 @@ def report(rows: list[dict]) -> dict:
                     row["candidate"]["score"] - row["best"]["score"]
                 )
 
+    def top1(policy: str) -> dict:
+        strict = sum(
+            1
+            for row in rows
+            if row[policy]["candidate_id"] == row["best"]["candidate_id"]
+        )
+        tied = sum(
+            1
+            for row in rows
+            if abs(row[policy]["score"] - row["best"]["score"]) <= 1e-9
+        )
+        return {
+            "strict_pct": round(100 * strict / len(rows), 2),
+            "score_tied_pct": round(100 * tied / len(rows), 2),
+        }
+
+    multiple_best_ties = sum(
+        1
+        for row in rows
+        if sum(
+            1
+            for item in row["all"]
+            if abs(item["score"] - row["best"]["score"]) <= 1e-9
+        )
+        > 1
+    )
+
     by_scenario = {}
     for scenario in sorted({row["scenario"] for row in rows}):
         subset = [row for row in rows if row["scenario"] == scenario]
@@ -232,6 +259,16 @@ def report(rows: list[dict]) -> dict:
             ),
         },
         "cpsat": cpsat,
+        "top1": {
+            "baseline": top1("baseline"),
+            "candidate": top1("candidate"),
+            "score_tied_gap_pp": round(
+                top1("candidate")["score_tied_pct"]
+                - top1("baseline")["score_tied_pct"],
+                2,
+            ),
+            "states_with_multiple_best_ties": multiple_best_ties,
+        },
         "by_scenario": by_scenario,
     }
 

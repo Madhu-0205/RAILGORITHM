@@ -138,7 +138,7 @@
 
 | Check | Result |
 |---|---|
-| Backend `pytest` | **366 passed** (1 third-party deprecation warning), run twice |
+| Backend `pytest` | **367 passed** (1 third-party deprecation warning), run twice |
 | Frontend `vitest` | **84 passed** across 20 files (unchanged by this work) |
 | `tsc --noEmit` | **0 errors** (unchanged by this work) |
 | `npm run build` | **Success** (unchanged by this work) |
@@ -170,3 +170,16 @@
   before every test. Tests that deliberately age the feed still do so inside the
   test body; assertions were not relaxed.
 - **Related record:** Defect 6 (`docs/OFFLINE_EVALUATION_FEED_FRESHNESS_FIX.md`).
+
+### Defect 10: Strict Top-1 Ignored Equal-Score Ties
+
+- **Description:** `policy_top1_matches_measured_best_pct` required the exact
+  candidate id. 39 of the 89 paired states have more than one candidate tied at
+  the best measured score, so an operationally equivalent tied choice counted as
+  a miss. The baseline's strict figure was 26.97% versus 37.08% when ties are
+  counted, while the candidate was 43.82% either way; the reported top-1 gap was
+  overstated (16.85 pp vs 6.74 pp).
+- **Protection:** `_summarise_rows` now reports `policy_top1_score_tied_pct`
+  alongside the strict metric, including per scenario. Promotion still uses
+  paired regret, which is unaffected by tie handling.
+- **Regression Test:** `test_summarise_rows_reports_score_tied_top1_separately`.
