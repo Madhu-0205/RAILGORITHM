@@ -62,8 +62,12 @@ To guarantee rigorous evaluation without benchmark contamination:
   - Training seeds: `1000 + iteration*100 + episode`
   - Evaluation seeds: `[5000, 5001, 5002, 5003]` (multi-seed evaluation).
 - **Reward Function**:
-  $$R(s, a) = \frac{\Delta \text{Weighted Delay} + \lambda \Delta \text{Residual Conflicts}}{\sigma} - c_{\text{step}}$$
-  Normalized against the "do nothing" baseline, penalizing residual critical conflicts.
+  $$R(s, a) = \frac{\text{score}(\text{do nothing}) - \text{score}(a)}{\max(1,|\text{score}(\text{do nothing})|)} - c_{\text{step}}$$
+  where the measured score already includes the severity-weighted residual-conflict
+  penalty. Conflicts are counted once, through the score. An earlier version added
+  a second `0.05 × residual_count` bonus, which double-counted conflicts and
+  dominated the delay term; that defect is documented in
+  `docs/PPO_DELAY_REGRESSION_INVESTIGATION.md`.
 
 ---
 
@@ -125,6 +129,16 @@ hidden.
 The improvement is not uniform. The candidate is materially worse on
 `cascading_delay` and `junction_congestion`, which is why it is not promoted.
 
+**Important correction (2026-12-10):** the regret gain in this table is not a
+robust ranking improvement. On the same 89 paired states the mean measured score
+moved by only −0.26 points; 37 states improved, **43 states got worse**, 9 tied,
+and five decisions accounted for 44.9% of the total gain. The gain was produced
+by a training reward that double-counted residual conflicts (they are already
+inside the measured score), which trained the policy to minimise conflict count
+at the cost of delay, and by a CP-SAT source shortcut learned from the training
+distribution. See `docs/PPO_DELAY_REGRESSION_INVESTIGATION.md` for the full
+evidence and the reward correction.
+
 ### 4.4 Independent-rollout behavioural benchmark
 
 Run from `backend/ml/benchmark.py --ppo`, 6 held-out scenarios, seeds
@@ -147,7 +161,34 @@ number, not generalisation evidence, and is labelled as such. A 14-scenario run
 produces 92 decisions and the same qualitative trade-off: much lower residual
 conflicts, materially higher raw delay.
 
-### 4.5 Reproducibility and measurement notes
+### 4.5 Reward-correction candidate (`ppo-candidate-ranker-2.1.0`)
+
+The reward defect described above was corrected and a new diagnostic candidate
+was trained with identical hyperparameters and data into
+`backend/ml/artifacts/v2_rewardfix/` (the baseline and the 2.0.0 artifact were
+left untouched). Paired result on the same 89 states:
+
+| Policy | Score | Regret | Total delay | Residual conflicts |
+|---|---:|---:|---:|---:|
+| Baseline 1.0.0 | 312.202 | 17.191 | 95.06 min | 10.08 |
+| Candidate 2.0.0 | 311.944 | 16.933 | 109.24 min | 5.03 |
+| Candidate 2.1.0 (reward fix) | 312.202 | 17.191 | 95.06 min | 10.08 |
+
+The delay regression is gone, but the corrected policy chooses `DO_NOTHING` on
+88 of 89 decisions and therefore matches, rather than improves on, the baseline
+checkpoint. The independent 44-decision benchmark
+(`backend/ml/reports/v2_rewardfix_ppo.json`) shows the same result:
+`93.64 min` mean delay and `310.432` mean score, identical to the baseline, with
+`31.82%` top-1 versus the baseline's `25.00%`. It is not promoted.
+
+This exposes a structural limit: the pipeline's primary deterministic
+recommendation already selects the minimum-score candidate, so a perfect PPO
+policy could only match it on this objective. The baseline checkpoint is also
+effectively a no-op ranker (in all 88 paired states where a `DO_NOTHING`
+candidate existed, its chosen candidate tied `DO_NOTHING`). See section 7 of the
+investigation document for the implications.
+
+### 4.6 Reproducibility and measurement notes
 
 - All scores are measured on cloned synthetic simulations. Lower is better.
 - Regret is the chosen score minus the best measured eligible score at the same
@@ -167,10 +208,15 @@ conflicts, materially higher raw delay.
   overwritten (SHA-256 `852a515a64334f9647d59283a0392ac435eb5298c5a18a95d8a3ac58d317ee76`).
 - **Candidate Storage:** `backend/ml/artifacts/v2_candidate_feedfix/` is preserved with
   full metrics, including the paired comparison and promotion assessment.
-- **Promotion assessment: NOT RECOMMENDED.** Paired regret improved, but mean
-  measured delay rose from 95.06 to 109.24 minutes (+14.9%), above the 5%
-  materiality threshold, and two scenario families regressed. The automated
-  assessment in `ppo_metrics.json` records the same conclusion.
+- **Promotion assessment: NOT RECOMMENDED.** Paired regret improved by 0.258
+  points, but mean measured delay rose from 95.06 to 109.24 minutes (+14.9%),
+  above the 5% materiality threshold, and two scenario families regressed. The
+  apparent regret gain was also fragile (43 of 89 states got worse; see the
+  correction in section 4.3) and came from a reward-shaping defect. The
+  automated assessment in `ppo_metrics.json` records the same conclusion.
+- **Reward-corrected diagnostic (`v2_rewardfix`, 2.1.0):** not promoted. It
+  removes the delay regression but collapses to `DO_NOTHING` and does not
+  improve the measured score (section 4.5).
 - **Promotion rule:** a candidate replaces the deployed checkpoint only when
   paired regret is strictly lower, mean measured delay does not rise by more
   than 5%, inference time stays acceptable, and an engineer reviews the change.

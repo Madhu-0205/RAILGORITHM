@@ -106,3 +106,64 @@ def test_corrupt_artifact_degrades_safely(tmp_path):
     agent = PPOAgent(artifact_dir=tmp_path)
     assert agent.available is False
     assert "could not be loaded" in agent.reason
+
+
+def _reward_item(score: float, action_type: str = "HOLD", residual: int = 0) -> dict:
+    return {
+        "score": score,
+        "action": {"type": action_type},
+        "expected_outcome": {
+            "residual_conflicts": [{"severity": "HIGH"} for _ in range(residual)]
+        },
+    }
+
+
+def test_ppo_reward_counts_conflicts_once_through_the_score():
+    """Regression: the reward must not add residual conflicts a second time.
+
+    ``pipeline`` already folds the severity-weighted residual-conflict penalty
+    into ``score``. The previous reward added ``0.05 * residual_count`` on top,
+    which dominated the normalised delay improvement and trained the policy to
+    accept large delay increases for small conflict reductions.
+    """
+    from ml.train_ppo import STEP_COST, _reward
+
+    baseline = _reward_item(300.0, "DO_NOTHING", residual=10)
+    clean = _reward_item(250.0, "HOLD", residual=0)
+    conflicted = _reward_item(250.0, "HOLD", residual=5)
+    eligible = [baseline, clean, conflicted]
+
+    assert _reward(clean, eligible) == pytest.approx(_reward(conflicted, eligible))
+    assert _reward(clean, eligible) == pytest.approx((300.0 - 250.0) / 300.0 - STEP_COST)
+
+    better = _reward_item(200.0, "HOLD", residual=0)
+    assert _reward(better, eligible) > _reward(clean, eligible)
+
+
+def test_ppo_reward_prefers_lowest_score_over_fewest_conflicts():
+    """Regression for the candidate checkpoint's delay/conflict trade-off."""
+    from ml.train_ppo import _reward
+
+    baseline = _reward_item(330.0, "DO_NOTHING", residual=10)
+    lowest_score = _reward_item(280.0, "HOLD", residual=6)
+    fewest_conflicts = _reward_item(320.0, "SCHEDULE", residual=0)
+    eligible = [baseline, lowest_score, fewest_conflicts]
+
+    assert _reward(lowest_score, eligible) > _reward(fewest_conflicts, eligible)
+
+
+def test_ppo_record_reward_matches_live_reward():
+    from ml.train_ppo import _reward, _reward_from_record
+
+    live = [
+        _reward_item(300.0, "DO_NOTHING"),
+        _reward_item(250.0, "HOLD"),
+    ]
+    records = [
+        {"action_type": "DO_NOTHING", "score": 300.0, "residual": 10},
+        {"action_type": "HOLD", "score": 250.0, "residual": 0},
+    ]
+
+    assert _reward_from_record(records[1], records) == pytest.approx(
+        _reward(live[1], live)
+    )

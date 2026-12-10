@@ -25,7 +25,22 @@ os.environ["RAILGORITHM_CP_SAT_TIME_LIMIT"] = "8"
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db import SessionLocal  # noqa: E402
+from app.ingestion.feed_manager import feed_manager  # noqa: E402
 from app.main import app  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _refresh_synthetic_feed_before_each_test():
+    """Keep the synthetic simulation feed fresh for every test.
+
+    The synthetic feed is wall-clock aged by design (stale after 30 s). Without
+    this, whether a recommendation test passes depends on how long the rest of
+    the suite took to reach it. Tests that deliberately age the feed still do so
+    inside the test body; only the synthetic mock feed is refreshed here, never
+    the authorised external feed.
+    """
+    feed_manager.refresh_synthetic_feeds()
+    yield
 
 
 @pytest.fixture(scope="session")

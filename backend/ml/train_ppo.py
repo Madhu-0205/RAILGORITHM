@@ -70,11 +70,14 @@ HELD_OUT_SCENARIOS = [
 ]
 EVAL_SCENARIOS = list(HELD_OUT_SCENARIOS)
 
-MODEL_VERSION = "ppo-candidate-ranker-2.0.0"
+MODEL_VERSION = "ppo-candidate-ranker-2.1.0"
 HORIZON_MIN = 75
 APPLY_MINUTES = 45
 STEP_MINUTES = 15
 STEPS_PER_EPISODE = 4
+# Small constant penalty per decision, so the policy does not prefer extra
+# steps for their own sake. It is the only non-score term in the reward.
+STEP_COST = 0.01
 
 
 class UnavailablePPO:
@@ -144,23 +147,29 @@ def _baseline_score(eligible: list[dict]) -> float:
     return float(np.median([item["score"] for item in eligible if item["score"] is not None]))
 
 
+def _score_reward(chosen_score: float, baseline_score: float) -> float:
+    """Reward a candidate purely by how much it improves the measured score.
+
+    ``pipeline`` defines ``score = weighted_delay + residual_penalty``, and the
+    residual penalty already encodes actionable conflicts by severity
+    (CRITICAL is rejected before ranking, HIGH=5, MEDIUM=2, LOW=1). An earlier
+    version added a second ``0.05 * residual_count`` bonus on top. That
+    double-counted conflicts and, because score improvements are normalised by
+    a ~300-point baseline, the bonus dominated the delay term by roughly an
+    order of magnitude. The policy then learned to trade large delay increases
+    for small conflict-count reductions. Keep the reward aligned with the
+    score used by evaluation and promotion.
+    """
+    improvement = (baseline_score - chosen_score) / max(1.0, abs(baseline_score))
+    return float(np.clip(improvement - STEP_COST, -2.0, 2.0))
+
+
 def _reward(chosen: dict, eligible: list[dict]) -> float:
     baseline = _baseline_score(eligible)
-    chosen_score = float(chosen["score"] or baseline)
-    improvement = (baseline - chosen_score) / max(1.0, abs(baseline))
-    baseline_conflicts = len(
-        next(
-            (
-                item["expected_outcome"]["residual_conflicts"]
-                for item in eligible
-                if item["action"].get("type") == "DO_NOTHING"
-            ),
-            [],
-        )
-    )
-    chosen_conflicts = len(chosen["expected_outcome"]["residual_conflicts"])
-    conflict_bonus = 0.05 * (baseline_conflicts - chosen_conflicts)
-    return float(np.clip(improvement + conflict_bonus - 0.01, -2.0, 2.0))
+    chosen_score = chosen["score"]
+    if chosen_score is None:
+        chosen_score = baseline
+    return _score_reward(float(chosen_score), float(baseline))
 
 
 def collect_episode(
@@ -604,10 +613,7 @@ def _reward_from_record(chosen: dict, candidates: list[dict]) -> float:
     )
     scores = [item["score"] for item in candidates if item["score"] is not None]
     baseline = do_nothing["score"] if do_nothing else float(np.median(scores))
-    improvement = (baseline - chosen["score"]) / max(1.0, abs(baseline))
-    baseline_conflicts = do_nothing["residual"] if do_nothing else 0
-    conflict_bonus = 0.05 * (baseline_conflicts - chosen["residual"])
-    return float(np.clip(improvement + conflict_bonus - 0.01, -2.0, 2.0))
+    return _score_reward(float(chosen["score"]), float(baseline))
 
 
 def _score_records(
@@ -937,8 +943,10 @@ def main() -> int:
         ),
         "action_space": "Select one of K independently validated candidate actions",
         "reward_design": (
-            "Normalised improvement in weighted delay plus residual-conflict penalty "
-            "relative to the no-intervention candidate, minus a small step cost."
+            "Normalised improvement in the measured score (weighted delay plus the "
+            "severity-weighted residual-conflict penalty) relative to the "
+            "no-intervention candidate, minus a small step cost. Conflicts are "
+            "counted once, through the score."
         ),
         "global_feature_names": GLOBAL_FEATURE_NAMES,
         "candidate_feature_names": CANDIDATE_FEATURE_NAMES,

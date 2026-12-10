@@ -129,3 +129,44 @@
   Promotion evidence uses the paired metrics only.
 - **Regression Test:** `test_paired_evaluation_scores_identical_states`.
 - **Correction record:** `docs/PPO_TRAINING_AND_EVALUATION.md` section 4.
+
+---
+
+## 6. Addendum — 2026-12-10 PPO Reward Correction
+
+**Verified on:** 2026-12-10 (branch `role-separated-redesign`)
+
+| Check | Result |
+|---|---|
+| Backend `pytest` | **366 passed** (1 third-party deprecation warning), run twice |
+| Frontend `vitest` | **84 passed** across 20 files (unchanged by this work) |
+| `tsc --noEmit` | **0 errors** (unchanged by this work) |
+| `npm run build` | **Success** (unchanged by this work) |
+
+### Defect 8: PPO Training Reward Double-Counted Residual Conflicts
+
+- **Description:** `score = weighted_delay + residual_penalty` already includes a
+  severity-weighted conflict penalty. The training reward added
+  `0.05 × residual_conflict_count` on top, so conflicts were counted twice. The
+  extra term dominated the normalised delay improvement and taught the policy to
+  trade large delay increases for small conflict reductions. The 2.0.0 candidate
+  therefore accepted 109.24 min mean delay versus 95.06 min for the baseline while
+  its mean measured score improved by only 0.26 points.
+- **Protection:** The reward is now the normalised improvement in the measured
+  score, minus a small step cost. No conflict term is added separately.
+- **Regression Tests:**
+  - `test_ppo_reward_counts_conflicts_once_through_the_score`
+  - `test_ppo_reward_prefers_lowest_score_over_fewest_conflicts`
+  - `test_ppo_record_reward_matches_live_reward`
+- **Investigation record:** `docs/PPO_DELAY_REGRESSION_INVESTIGATION.md`.
+
+### Defect 9: Test Suite Depended on Wall-Clock Feed Freshness
+
+- **Description:** The synthetic feed is stale after 30 s. Recommendation tests
+  late in the suite could receive `STALE_DATA_WITHHELD` and fail purely because
+  earlier tests took long enough. This reproduced as 10 failures in one full run
+  and zero in the next, with no code change in between.
+- **Protection:** An autouse test fixture refreshes only the synthetic mock feed
+  before every test. Tests that deliberately age the feed still do so inside the
+  test body; assertions were not relaxed.
+- **Related record:** Defect 6 (`docs/OFFLINE_EVALUATION_FEED_FRESHNESS_FIX.md`).

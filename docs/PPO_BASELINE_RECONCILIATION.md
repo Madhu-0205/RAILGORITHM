@@ -116,3 +116,13 @@ identical states, but it accepts more raw delay. The earlier claims of
 "statistically significant" superiority and an 86% conflict reduction should be
 read as directionally correct but numerically superseded. The candidate is **not
 promoted**, because delay regressed by more than the 5% materiality threshold.
+
+**Further correction (2026-12-10):** the regret improvement in the table above
+is not a robust ranking gain. Mean measured score moved by only −0.26 points,
+43 of 89 paired states got worse, and 44.9% of the total gain came from five
+decisions. The cause was a training reward that double-counted residual conflicts
+already present in the measured score, plus a CP-SAT source shortcut learned from
+the training distribution. Correcting the reward removes the delay regression but
+produces a policy that matches the no-op baseline rather than improving it. See
+`docs/PPO_DELAY_REGRESSION_INVESTIGATION.md` for the full analysis and the new
+diagnostic artifact `backend/ml/artifacts/v2_rewardfix/`.
