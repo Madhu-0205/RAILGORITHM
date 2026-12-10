@@ -187,20 +187,23 @@ Paired per-state score differences, candidate minus baseline:
 - tied: 9 states
 - the five largest improvements account for **44.9%** of the total gain
 
-Per-scenario mean score difference (candidate − baseline):
+Per-scenario mean score difference (candidate − baseline), with the relative
+change against that family's reference mean:
 
-| Scenario | States | Mean score delta | Candidate better | Candidate worse |
-|---|---:|---:|---:|---:|
-| `double_line_overtaking` | 16 | −15.94 | 8 | 8 |
-| `junction_congestion` | 16 | **+29.44** | 0 | 14 |
-| `maintenance_window` | 16 | −11.75 | 12 | 0 |
-| `cascading_delay` | 16 | **+20.50** | 0 | 16 |
-| `disruption_recovery` | 9 | −0.44 | 5 | 1 |
-| `time_varying_demand` | 16 | −23.44 | 12 | 4 |
+| Scenario | States | Reference mean | Mean delta | Relative delta | Better / worse / tied |
+|---|---:|---:|---:|---:|---:|
+| `double_line_overtaking` | 16 | 146.688 | −15.94 | −10.87% | 8 / 8 / 0 |
+| `junction_congestion` | 16 | 187.250 | **+29.44** | **+15.72%** | 0 / 14 / 2 |
+| `maintenance_window` | 16 | 95.688 | −11.75 | −12.28% | 12 / 0 / 4 |
+| `cascading_delay` | 16 | 252.500 | **+20.50** | **+8.12%** | 0 / 16 / 0 |
+| `disruption_recovery` | 9 | 140.778 | −0.44 | −0.32% | 5 / 1 / 3 |
+| `time_varying_demand` | 16 | 975.312 | −23.44 | −2.40% | 12 / 4 / 0 |
 
 The mean improvement is carried by a handful of decisions while two families
-regress consistently. A promotion decision based only on the mean paired regret
-would have been fragile even without the delay check.
+regress consistently and materially: `cascading_delay` by 8.12% and
+`junction_congestion` by 15.72% of their reference mean score. A mean-only
+promotion rule would therefore have approved a policy that is worse in two of
+six held-out families. The gate now rejects any family above +5%.
 
 ### 5.1 Top-1 is sensitive to equal-score ties
 
@@ -217,21 +220,37 @@ report both `policy_top1_matches_measured_best_pct` (strict id) and
 
 A lower mean regret is not by itself evidence of a better policy. The paired
 per-state regret difference (candidate minus baseline, so negative is better)
-was bootstrapped with 5,000 paired resamples:
+was analysed with 5,000 paired bootstrap resamples and an exact sign test:
 
 | Metric | Value |
 |---|---:|
-| Mean difference | −0.258 points |
-| 95% bootstrap interval | **−8.618 to +7.753** |
-| Standard deviation of per-state differences | 39.46 points |
 | Paired states | 89 |
+| Mean difference | −0.258 points |
+| Standard deviation (sample) | 39.684 points |
+| Standard error | 4.206 points |
+| 95% bootstrap interval | **−8.618 to +7.753** |
+| t statistic | −0.061 |
+| p (normal approximation, two-sided) | 0.951 |
+| Sign test: candidate better / worse / tied | 37 / 43 / 9 |
+| Exact sign-test p (two-sided) | 0.576 |
+| Effect size (Cohen's d_z) | −0.0065 |
+| Minimum detectable effect, 80% power | 11.785 points |
+| Minimum detectable effect, 90% power | 13.635 points |
 
-The interval includes zero by a wide margin, so the 2.0.0 "improvement" is
-indistinguishable from noise at 95% confidence. With a per-state standard
-deviation near 39 points, detecting a one-point effect at 95% power would need
-roughly `(1.96 × 39 / 1)² ≈ 5 900` paired states. Promotion now requires the
-interval to exclude zero, not just a lower mean (`_paired_bootstrap_ci`,
-`_assess_promotion` in `backend/ml/train_ppo.py`).
+Both tests agree: the interval includes zero and the candidate loses more states
+than it wins. The observed effect is 0.65% of one standard deviation, and this
+study can only detect effects around 11.8 points at 80% power. The 2.0.0
+"improvement" is therefore indistinguishable from noise.
+
+For precision, the sample-size arithmetic previously quoted was wrong. The
+`(1.96 × 39.684 / 1)² ≈ 6 050` figure is the n needed for a **95% confidence
+interval half-width below one point**, not for 80% power. Detecting a one-point
+paired effect at 95% confidence with 80% power requires about **12 361** paired
+states (16 547 at 90% power); detecting the observed 0.258-point effect at 80%
+power would require about **185 080**. Promotion now requires the interval to
+exclude zero and the sign test to agree, not just a lower mean
+(`_paired_bootstrap_ci`, `_sign_test`, `_assess_promotion` in
+`backend/ml/train_ppo.py`).
 
 ### 5.3 The deterministic pipeline is the ceiling for this objective
 
@@ -244,10 +263,10 @@ selects the minimum, so on these states it has zero regret by construction:
 | Baseline PPO 1.0.0 | 312.202 | 95.06 min | 10.08 | 17.191 |
 | Candidate 2.0.0 | 311.944 | 109.24 min | 5.03 | 16.933 |
 
-Both PPO checkpoints are about 5.8% above the deterministic ceiling in mean
-score. The promotion gate now fails any candidate whose mean score is more than
-5% above that ceiling, which makes the structural limitation explicit rather
-than implicit.
+The baseline and 2.1.0 are 5.83% above the deterministic ceiling in mean score;
+2.0.0 is 5.74% above. The promotion gate now fails any candidate whose mean
+score is more than 5% above that ceiling, which makes the structural limitation
+explicit rather than implicit.
 
 ---
 
@@ -291,7 +310,7 @@ The delay regression is gone, but the policy now chooses `DO_NOTHING` on 88 of
 exactly, so the paired regret difference is `0.000` with a 95% interval of
 `0.0 to 0.0`. The automated promotion assessment reports `recommended: false`
 for two independent reasons: no credible regret improvement, and a mean score
-312.202 versus the deterministic selection's 295.011 (5.8% above the ceiling).
+312.202 versus the deterministic selection's 295.011 (5.83% above the ceiling).
 
 On the three independent `gen_*` scenarios (24 decisions, independent rollouts),
 the trajectory is driven by the candidate, so the baseline's regret is measured
@@ -382,10 +401,16 @@ remains `backend/ml/artifacts/ppo_policy.pt`
 
 The machine-checked gate, not a judgement call, produces these decisions:
 
-| Candidate | Regret diff. (95% CI) | Delay | vs. deterministic ceiling | Decision |
-|---|---|---|---:|---|
-| 2.0.0 | −0.258 (−8.618 to +7.753) | 109.24 min (+14.9%) | +5.7% | **Reject** — interval includes zero, delay regression |
-| 2.1.0 | 0.000 (0.0 to 0.0) | 95.06 min | +5.8% | **Reject** — no improvement, above ceiling |
+| Candidate | Regret diff. (95% CI) | Sign test | Delay | Vs. ceiling | Families > +5% | Decision |
+|---|---|---|---:|---:|---:|---|
+| 2.0.0 | −0.258 (−8.618 to +7.753) | 37 better / 43 worse, p=0.576 | 109.24 min (+14.9%) | +5.74% | 2 | **Reject** |
+| 2.1.0 | 0.000 (0.0 to 0.0) | 0 non-tied | 95.06 min | +5.83% | 0 | **Reject** |
+
+2.0.0 fails five independent checks: the interval includes zero, the sign test
+does not favour it, delay regresses 14.9%, its mean score is 5.74% above the
+deterministic ceiling, and two families exceed +5%. 2.1.0 fails because it is
+identical to the reference and still 5.83% above the deterministic ceiling. No
+single-number judgement is involved.
 
 The gate lives in `_assess_promotion`, is covered by regression tests, and
 returns `baseline_checkpoint_replaced: false` unconditionally; replacing the
@@ -404,8 +429,13 @@ checkpoint still requires an explicit engineering act.
   bootstrap interval and deterministic ceiling for each candidate.
 - `backend/ml/evaluate_ppo.py`: read-only paired evaluation of an existing
   artifact (used to produce the two report files above).
-- `backend/ml/train_ppo.py`: `_paired_bootstrap_ci` and `_assess_promotion`
-  (statistical gate plus deterministic-ceiling check).
+- `backend/ml/train_ppo.py`: `_paired_bootstrap_ci`, `_sign_test`,
+  `_minimum_detectable_effect`, `_paired_scenario_deltas` and
+  `_assess_promotion` (statistical gate, per-family guard and
+  deterministic-ceiling check). Paired reports also carry a `per_state` audit
+  table and the effect size / minimum detectable effect.
+- `docs/PPO_PROMOTION_DECISION.md`: the decision record with exact evidence and
+  the falsifiable conditions for revisiting PPO.
 - `backend/ml/diagnose_ppo_tradeoff.py`: reproducible paired decomposition tool.
 - `_summarise_rows` now reports a tie-aware `policy_top1_score_tied_pct`
   alongside the strict exact-id metric, because 39 of 89 states have
@@ -430,7 +460,7 @@ recommendation of record. This is the only option supported by the evidence:
 |---|---|---|
 | Keep trying to promote PPO on the current objective | Ceiling is the deterministic argmin; baseline has 17.19 regret vs 0.0; 2.0.0 is not credible | Rejected — no achievable headroom |
 | Promote 2.0.0 | Delay +14.9%, CI includes zero, two families regress | Rejected |
-| Promote 2.1.0 | No change vs baseline, 5.8% above ceiling | Rejected |
+| Promote 2.1.0 | No change vs baseline, 5.83% above ceiling | Rejected |
 | Keep PPO as secondary, labelled research signal | Adds no measured value but preserves PPO/CP-SAT disagreement for humans | **Accepted** |
 | Redesign the objective before any future training | Only path to real headroom, but needs data and a new target | Deferred — see 10.3 |
 
@@ -444,13 +474,20 @@ confidence.
 
 1. A lower mean regret is not evidence. The 95% paired bootstrap interval must
    exclude zero (`_paired_bootstrap_ci`).
-2. Mean measured delay must not rise more than 5% versus the reference.
-3. Mean score must not be more than 5% above the deterministic selection, which
+2. The exact sign test must favour the candidate at p < 0.05 when at least 10
+   pairs are non-tied, so a few large wins cannot outvote many small losses.
+3. Mean measured delay must not rise more than 5% versus the reference.
+4. Mean score must not be more than 5% above the deterministic selection, which
    is the ceiling for this objective.
-4. Mean inference time must not exceed 3× the reference.
-5. Top-1 is reported both strictly and tie-aware; regret remains the promotion
+5. No held-out scenario family may regress more than 5% against its reference
+   mean score.
+6. Mean inference time must not exceed 3× the reference.
+7. Top-1 is reported both strictly and tie-aware; regret remains the promotion
    metric.
-6. No confidence percentage is emitted; policy probabilities are labelled as
+8. Every paired report carries the effect size, minimum detectable effect,
+   standard error, exact sign test and a `per_state` audit table, so the
+   statistics can be recomputed from the committed JSON.
+9. No confidence percentage is emitted; policy probabilities are labelled as
    sampling scores.
 
 ### 10.3 If PPO is to be revisited
@@ -460,11 +497,14 @@ target. A genuine attempt needs:
 
 - a target the deterministic argmin does not already solve, such as a
   longer-horizon or counterfactual outcome measured after the action;
-- enough paired states to detect the intended effect (about 5,900 for a
-  one-point effect at the observed 39-point variance), not ~400 transitions;
+- enough paired states to detect the intended effect: about **12,400** for a
+  one-point effect at 80% power (16,547 at 90%) given the observed 39.684-point
+  standard deviation, and about **185,080** for the observed 0.258-point effect —
+  not ~400 transitions;
 - a paired comparison against the deterministic selection, not only against the
   1.0.0 checkpoint;
-- the same machine-checked gate, with the interval and ceiling reported.
+- the same machine-checked gate, with the interval, sign test, per-family
+  deltas, effect size and minimum detectable effect reported.
 
 Until those hold, retraining PPO is not a good use of effort and should not block
 the recommendation path.

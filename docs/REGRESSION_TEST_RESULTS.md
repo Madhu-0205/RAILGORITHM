@@ -138,7 +138,7 @@
 
 | Check | Result |
 |---|---|
-| Backend `pytest` | **371 passed** (1 third-party deprecation warning), run twice |
+| Backend `pytest` | **374 passed** (1 third-party deprecation warning), run twice |
 | Frontend `vitest` | **84 passed** across 20 files (unchanged by this work) |
 | `tsc --noEmit` | **0 errors** (unchanged by this work) |
 | `npm run build` | **Success** (unchanged by this work) |
@@ -188,14 +188,15 @@
 
 - **Description:** `improvement_demonstrated` was set whenever the candidate's
   paired mean regret was lower than the reference, with no measure of
-  uncertainty. The 2.0.0 gain was 0.258 points against a per-state standard
-  deviation of 39.46; its 95% paired bootstrap interval is −8.618 to +7.753, so
-  the "improvement" is indistinguishable from noise.
+  uncertainty. The 2.0.0 gain was 0.258 points against a sample standard
+  deviation of 39.684 (standard error 4.206); its 95% paired bootstrap interval
+  is −8.618 to +7.753, so the "improvement" is indistinguishable from noise.
 - **Protection:** `_paired_bootstrap_ci` resamples the paired per-state regret
   differences (5,000 draws, fixed seed) and promotion now requires the upper
-  bound to be below zero. The interval is written into every paired evaluation.
+  bound to be below zero. The interval, standard error, t statistic, effect size
+  and minimum detectable effect are written into every paired evaluation.
 - **Regression Tests:**
-  - `test_paired_bootstrap_ci_reports_direction_and_handles_empty`
+  - `test_paired_bootstrap_ci_reports_precision_diagnostics`
   - `test_promotion_requires_credible_interval_not_just_lower_mean`
 
 ### Defect 12: Promotion Did Not Compare Against the Deterministic Ceiling
@@ -212,3 +213,47 @@
 - **Regression Tests:**
   - `test_promotion_rejects_candidate_above_deterministic_ceiling`
   - `test_promotion_rejects_material_delay_regression`
+
+### Defect 13: A Few Large Wins Could Outvote Many Small Losses
+
+- **Description:** The bootstrap interval tests the mean. A candidate that wins a
+  few states by a large margin and loses many states by a small margin can show
+  a negative mean and a zero-excluding interval without being a better policy.
+  For 2.0.0 the sign test shows the opposite: 37 states better, 43 worse, 9
+  tied, p=0.576.
+- **Protection:** `_sign_test` computes the exact two-sided binomial test on
+  non-tied pairs, and `_assess_promotion` requires it to favour the candidate at
+  p < 0.05 when at least 10 pairs are non-tied. The test needs no normal
+  approximation and cannot be driven by a handful of outliers.
+- **Regression Tests:**
+  - `test_sign_test_is_exact_and_ignores_ties`
+  - `test_promotion_requires_credible_interval_not_just_lower_mean` (the
+    `sign_ok=False` case).
+
+### Defect 14: Promotion Ignored Per-Family Regression
+
+- **Description:** A candidate could pass a pooled mean check while being
+  materially worse in specific held-out families. 2.0.0 regressed by +20.50
+  points (+8.12%) on `cascading_delay` and +29.44 points (+15.72%) on
+  `junction_congestion` while its pooled mean moved by only −0.26 points.
+- **Protection:** Paired reports now include
+  `per_scenario_delta_vs_reference` computed from the reference checkpoint's
+  actual choice, and `_assess_promotion` rejects any family more than 5% above
+  its reference mean score. Pooled means remain, but cannot hide a family
+  regression.
+- **Regression Tests:**
+  - `test_paired_scenario_deltas_use_reference_scores_not_baseline_rank`
+  - `test_promotion_rejects_family_regression_even_with_credible_mean`
+
+### Defect 15: The Sample-Size Claim Was Imprecise
+
+- **Description:** The investigation quoted "about 5,900 paired states" for a
+  one-point effect at 95% power. That figure is the n for a 95% confidence
+  interval half-width below one point; it is not a power calculation. At 80%
+  power the requirement is about 12,361 states (16,547 at 90%).
+- **Protection:** Paired reports now carry `std_error`, `effect_size_dz`,
+  `mde_80pct_power`, `mde_90pct_power`,
+  `n_for_observed_effect_80pct_power` and `n_for_ci_half_width_1_point`, and the
+  documents state the correct interpretation.
+- **Regression Test:** `test_paired_bootstrap_ci_reports_precision_diagnostics`
+  asserts the diagnostics are present and directionally correct.

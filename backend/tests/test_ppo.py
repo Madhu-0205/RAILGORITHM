@@ -205,20 +205,43 @@ def test_ppo_record_reward_matches_live_reward():
     )
 
 
-def test_paired_bootstrap_ci_reports_direction_and_handles_empty():
+def test_paired_bootstrap_ci_reports_precision_diagnostics():
     from ml.train_ppo import _paired_bootstrap_ci
 
     empty = _paired_bootstrap_ci([])
+    assert empty["n"] == 0
     assert empty["mean"] is None
     assert empty["ci95_low"] is None
     assert empty["ci95_high"] is None
+    assert empty["mde_80pct_power"] is None
 
     clear = _paired_bootstrap_ci([-5.0] * 30)
+    assert clear["n"] == 30
     assert clear["mean"] == -5.0
     assert clear["ci95_high"] < 0
+    assert clear["std"] == 0.0
+    assert clear["sign_test"]["negative"] == 30
+    assert clear["sign_test"]["favours_candidate"] is True
+    assert clear["sign_test"]["p_value_two_sided"] < 0.05
 
     noisy = _paired_bootstrap_ci([-3.0, 4.0] * 15)
     assert noisy["ci95_low"] < 0 < noisy["ci95_high"]
+    assert noisy["sign_test"]["favours_candidate"] is False
+    assert noisy["mde_80pct_power"] > 0
+
+
+def test_sign_test_is_exact_and_ignores_ties():
+    from ml.train_ppo import _sign_test
+
+    result = _sign_test([-1.0] * 10 + [0.0] * 5)
+    assert result["n"] == 10
+    assert result["ties"] == 5
+    assert result["favours_candidate"] is True
+    assert result["p_value_two_sided"] == pytest.approx(2 / 1024)
+
+    balanced = _sign_test([-1.0] * 5 + [1.0] * 5)
+    assert balanced["favours_candidate"] is False
+    assert balanced["p_value_two_sided"] == 1.0
 
 
 def _promotion_evaluation(
@@ -233,9 +256,11 @@ def _promotion_evaluation(
     reference_delay: float = 95.0,
     candidate_inference: float = 1.0,
     reference_inference: float = 1.0,
+    sign_ok: bool = True,
+    family_regressions: dict | None = None,
 ) -> dict:
     return {
-        "improvement_demonstrated": ci_high < 0,
+        "improvement_demonstrated": ci_high < 0 and sign_ok,
         "paired_comparison": {
             "candidate": {
                 "mean_regret_vs_best": candidate_regret,
@@ -249,10 +274,23 @@ def _promotion_evaluation(
                 "inference_time_ms_mean": reference_inference,
             },
             "deterministic_selection": {"mean_score": deterministic_score},
+            "per_scenario_delta_vs_reference": family_regressions or {},
             "regret_difference_vs_reference": {
                 "mean": candidate_regret - reference_regret,
                 "ci95_low": ci_low,
                 "ci95_high": ci_high,
+                "n": 89,
+                "sign_test": {
+                    "n": 80,
+                    "positive": 20,
+                    "negative": 60,
+                    "ties": 9,
+                    "p_value_two_sided": 0.00001,
+                    "favours_candidate": sign_ok,
+                },
+                "sign_test_ok": sign_ok,
+                "effect_size_dz": -0.05,
+                "mde_80pct_power": 11.7,
             },
         },
     }
@@ -284,14 +322,75 @@ def test_promotion_requires_credible_interval_not_just_lower_mean():
     assert identical_assessment["recommended"] is False
     assert any("identical to the reference" in reason for reason in identical_assessment["reasons"])
 
-    # Same means, interval entirely below zero: credible.
+    # Same means, interval entirely below zero and a sign test that agrees:
+    # credible.
     credible = _promotion_evaluation(
         candidate_regret=16.0,
         reference_regret=17.0,
         ci_low=-4.0,
         ci_high=-0.2,
+        sign_ok=True,
     )
-    assert _assess_promotion(credible)["recommended"] is True
+    credible_assessment = _assess_promotion(credible)
+    assert credible_assessment["recommended"] is True
+    assert credible_assessment["decision"] == "PROMOTE"
+
+    # Interval excludes zero, but the sign test does not favour the candidate:
+    # a few large wins must not outweigh many small losses.
+    sign_disagrees = _promotion_evaluation(
+        candidate_regret=16.0,
+        reference_regret=17.0,
+        ci_low=-4.0,
+        ci_high=-0.2,
+        sign_ok=False,
+    )
+    sign_assessment = _assess_promotion(sign_disagrees)
+    assert sign_assessment["recommended"] is False
+    assert any("sign test" in reason for reason in sign_assessment["reasons"])
+
+
+def test_paired_scenario_deltas_use_reference_scores_not_baseline_rank():
+    from ml.train_ppo import _paired_scenario_deltas
+
+    per_state = [
+        {"scenario": "a", "candidate_score": 110.0, "reference_score": 100.0},
+        {"scenario": "a", "candidate_score": 90.0, "reference_score": 100.0},
+        {"scenario": "b", "candidate_score": 100.0, "reference_score": 100.0},
+        {"scenario": "c", "candidate_score": 110.0, "reference_score": 100.0},
+    ]
+    result = _paired_scenario_deltas(per_state)
+    assert result["a"]["mean_score_delta"] == 0.0
+    assert result["a"]["candidate_better"] == 1
+    assert result["a"]["candidate_worse"] == 1
+    assert result["a"]["relative_delta_pct"] == 0.0
+    assert result["b"]["candidate_tied"] == 1
+    assert result["c"]["mean_score_delta"] == 10.0
+    assert result["c"]["relative_delta_pct"] == 10.0
+
+
+def test_promotion_rejects_family_regression_even_with_credible_mean():
+    from ml.train_ppo import _assess_promotion
+
+    evaluation = _promotion_evaluation(
+        candidate_regret=16.0,
+        reference_regret=17.0,
+        ci_low=-4.0,
+        ci_high=-0.2,
+        family_regressions={
+            "cascading_delay": {
+                "decisions": 16,
+                "mean_score_delta": 20.5,
+                "mean_reference_score": 300.0,
+                "relative_delta_pct": 6.83,
+                "candidate_better": 0,
+                "candidate_worse": 16,
+                "candidate_tied": 0,
+            }
+        },
+    )
+    assessment = _assess_promotion(evaluation)
+    assert assessment["recommended"] is False
+    assert any("cascading_delay" in reason for reason in assessment["reasons"])
 
 
 def test_promotion_rejects_candidate_above_deterministic_ceiling():

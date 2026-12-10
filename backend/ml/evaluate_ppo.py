@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from app.config import settings
@@ -63,7 +64,8 @@ def main() -> int:
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(evaluation, indent=2))
-        print(f"\nwritten to {args.output}")
+        # Keep stdout valid JSON so the command can be piped.
+        print(f"written to {args.output}", file=sys.stderr)
     return 0
 
 

@@ -118,10 +118,13 @@ New runs report both the strict and tie-aware figures.
 
 The 0.258-point regret gain is **not statistically credible**. Bootstrapping the
 paired per-state regret differences (5,000 resamples) gives a 95% interval of
-**−8.618 to +7.753**, which includes zero. The per-state standard deviation is
-39.46 points, so a one-point effect would need roughly 5,900 paired states to
-detect at 95% confidence. A lower mean alone is no longer accepted as promotion
-evidence; the interval must exclude zero.
+**−8.618 to +7.753**, which includes zero. The sample standard deviation is
+39.684 points (standard error 4.206), and the exact sign test does not favour the
+candidate: 37 states better, 43 worse, 9 tied, p=0.576. The effect size is
+d_z=−0.0065, and the study can only detect effects around 11.8 points at 80%
+power. A one-point effect would need about 12,361 paired states at 80% power
+(16,547 at 90%); the observed 0.258-point effect would need about 185,080. A
+lower mean alone is no longer accepted as promotion evidence.
 
 The candidate ranks the best measurable candidate more often and roughly halves
 residual conflicts. It also accepts **more raw delay** to get there, because the
@@ -189,12 +192,14 @@ left untouched). Paired result on the same 89 states:
 
 The delay regression is gone, but the corrected policy chooses `DO_NOTHING` on
 88 of 89 decisions and therefore matches, rather than improves on, the baseline
-checkpoint. The independent 44-decision benchmark
-(`backend/ml/reports/v2_rewardfix_ppo.json`) shows the same result:
-`93.64 min` mean delay and `310.432` mean score, identical to the baseline, with
-`31.82%` top-1 versus the baseline's `25.00%`. It is not promoted: the automated
-assessment reports paired regret identical to the reference (CI `0.0 to 0.0`)
-and a mean score `5.8%` above the deterministic ceiling (`295.011`).
+checkpoint. Its measured score, delay and residual count are identical to the
+baseline. Strict top-1 is `31.46%` versus `26.97%` only because it selects
+different candidates that tie on measured score; the tie-aware figure is
+`37.08%` for both. The independent 44-decision benchmark
+(`backend/ml/reports/v2_rewardfix_ppo.json`) shows the same result: `93.64 min`
+mean delay and `310.432` mean score, identical to the baseline. It is not
+promoted: paired regret is identical to the reference (CI `0.0 to 0.0`) and mean
+score is `5.83%` above the deterministic ceiling (`295.011`).
 
 This exposes a structural limit: the pipeline's primary deterministic
 recommendation already selects the minimum-score candidate, so a perfect PPO
@@ -226,7 +231,7 @@ investigation document for the implications.
 - **Promotion assessment: NOT RECOMMENDED.** Paired regret improved by 0.258
   points, but the 95% paired bootstrap interval of that difference is −8.618 to
   +7.753 (it includes zero), mean measured delay rose from 95.06 to 109.24
-  minutes (+14.9%), above the 5% materiality threshold, mean score is 5.7% above
+  minutes (+14.9%), above the 5% materiality threshold, mean score is 5.74% above
   the deterministic ceiling, and two scenario families regressed. The apparent
   regret gain was also fragile (43 of 89 states got worse; see the correction in
   section 4.3) and came from a reward-shaping defect. The automated assessment in
@@ -240,11 +245,15 @@ investigation document for the implications.
 - **Promotion rule (machine-checked in `_assess_promotion`):** a candidate
   replaces the deployed checkpoint only when
   1. the 95% paired bootstrap interval of the regret difference excludes zero,
-  2. mean measured delay does not rise by more than 5% versus the reference,
-  3. mean score is not more than 5% above the deterministic selection (the
+  2. the exact sign test favours the candidate at p < 0.05 when there are at
+     least 10 non-tied pairs,
+  3. mean measured delay does not rise by more than 5% versus the reference,
+  4. mean score is not more than 5% above the deterministic selection (the
      zero-regret ceiling for this objective),
-  4. mean inference time is not more than 3× the reference, and
-  5. an engineer explicitly reviews and performs the replacement.
+  5. no held-out family regresses more than 5% against its reference mean score,
+  6. mean inference time is not more than 3× the reference, and
+  7. an engineer explicitly reviews and performs the replacement.
 
-  Current candidates fail checks 1 and 3 (2.1.0) or 1–3 (2.0.0). The gate always
+  2.0.0 fails checks 1, 2, 3, 4 and 5; 2.1.0 fails 1, 2 and 4. The gate always
   reports `baseline_checkpoint_replaced: false`; it never overwrites an artifact.
+  The full decision record is `docs/PPO_PROMOTION_DECISION.md`.

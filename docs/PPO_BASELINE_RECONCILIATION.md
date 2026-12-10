@@ -133,11 +133,16 @@ diagnostic artifact `backend/ml/artifacts/v2_rewardfix/`.
 
 **Final decision (2026-12-10):** the 0.258-point regret gain is not statistically
 credible either. Its 95% paired bootstrap interval is −8.618 to +7.753 (5,000
-resamples), so it includes zero. Promotion now requires the interval to exclude
-zero and the mean score to stay within 5% of the pipeline's deterministic
-selection, which has zero regret by construction. Both current candidates fail:
-the baseline and 2.0.0 sit about 5.7–5.8% above that ceiling, and 2.1.0 only ties
-the baseline. PPO is therefore retained as a clearly labelled, non-primary
-alternative and removed from the promotion path. The deterministic score-minimising
-recommendation remains the recommendation of record. The machine-checked gate
-lives in `_assess_promotion` in `backend/ml/train_ppo.py`.
+resamples), so it includes zero; the exact sign test also fails (37 better, 43
+worse, 9 tied, p=0.576), and the effect size is d_z=−0.0065. Promotion now
+requires the interval to exclude zero, the sign test to agree, no family to
+regress more than 5%, and the mean score to stay within 5% of the pipeline's
+deterministic selection, which has zero regret by construction. Both current
+candidates fail: 2.0.0 regresses by +8.12% on `cascading_delay` and +15.72% on
+`junction_congestion`, while 2.1.0 only ties the baseline and remains 5.83% above
+the ceiling. PPO is therefore retained as a clearly labelled, non-primary
+alternative and removed from the promotion path. The deterministic
+score-minimising recommendation remains the recommendation of record. The
+machine-checked gate lives in `_assess_promotion` in
+`backend/ml/train_ppo.py`; the full decision record is
+`docs/PPO_PROMOTION_DECISION.md`.

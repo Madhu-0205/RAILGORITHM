@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 import sys
 import time
@@ -235,6 +236,54 @@ def _discounted_returns(transitions: list[Transition], gamma: float) -> None:
         transition.advantage = float(advantage)
 
 
+Z_95 = 1.959963984540054
+Z_POWER_80 = 0.8416212335729143
+Z_POWER_90 = 1.2815515655446004
+
+
+def _sign_test(differences: list[float] | np.ndarray) -> dict:
+    """Exact two-sided sign test for paired differences.
+
+    Robust to the heavy tails that make a mean-based interval optimistic. The
+    test ignores ties (states where both policies score identically) and uses
+    the exact binomial distribution, not a normal approximation.
+    """
+    values = np.asarray(differences, dtype=float)
+    non_zero = values[values != 0]
+    positive = int(np.sum(non_zero > 0))
+    negative = int(np.sum(non_zero < 0))
+    ties = int(values.size - non_zero.size)
+    n = int(non_zero.size)
+    if n == 0:
+        return {
+            "n": 0,
+            "positive": 0,
+            "negative": 0,
+            "ties": ties,
+            "p_value_two_sided": None,
+            "favours_candidate": False,
+        }
+    tail = sum(math.comb(n, index) for index in range(min(positive, negative) + 1))
+    p_value = min(1.0, 2.0 * tail / (2**n))
+    return {
+        "n": n,
+        "positive": positive,
+        "negative": negative,
+        "ties": ties,
+        "p_value_two_sided": round(p_value, 9),
+        "favours_candidate": negative > positive,
+    }
+
+
+def _minimum_detectable_effect(
+    std: float, n: int, *, alpha_z: float = Z_95, power_z: float = Z_POWER_80
+) -> float | None:
+    """Smallest paired mean effect detectable at the given power (two-sided)."""
+    if n <= 0 or not math.isfinite(std):
+        return None
+    return round((alpha_z + power_z) * std / math.sqrt(n), 3)
+
+
 def _paired_bootstrap_ci(
     differences: list[float] | np.ndarray,
     *,
@@ -242,31 +291,74 @@ def _paired_bootstrap_ci(
     alpha: float = 0.05,
     seed: int = 20261210,
 ) -> dict:
-    """Bootstrap a paired mean difference and report a percentile interval.
+    """Bootstrap a paired mean difference and report precision diagnostics.
 
     ``differences`` must be paired per decision state (one value per state), not
-    two independent samples. The interval is percentile-based; a result is only
-    treated as credible when the interval excludes zero in the predicted
-    direction. No normal approximation is assumed.
+    two independent samples. The interval is percentile-based. The function also
+    reports the observed standard deviation, exact sign test, effect size and
+    minimum detectable effect, so a mean improvement cannot be read as evidence
+    without its uncertainty.
     """
     values = np.asarray(differences, dtype=float)
     if values.size == 0:
         return {
+            "n": 0,
             "mean": None,
+            "std": None,
+            "std_error": None,
             "ci95_low": None,
             "ci95_high": None,
+            "t_statistic": None,
+            "p_value_normal_approx": None,
+            "effect_size_dz": None,
+            "sign_test": _sign_test(values),
+            "mde_80pct_power": None,
+            "mde_90pct_power": None,
+            "n_for_observed_effect_80pct_power": None,
+            "n_for_ci_half_width_1_point": None,
             "samples": samples,
             "alpha": alpha,
             "seed": seed,
         }
+    n = int(values.size)
+    mean = float(values.mean())
+    std = float(values.std(ddof=1)) if n > 1 else 0.0
+    std_error = std / math.sqrt(n) if n else None
     rng = np.random.default_rng(seed)
     draws = np.empty(samples)
     for index in range(samples):
-        draws[index] = values[rng.integers(0, values.size, values.size)].mean()
+        draws[index] = values[rng.integers(0, n, n)].mean()
+    t_statistic = mean / std_error if std_error else None
+    p_value = (
+        math.erfc(abs(t_statistic) / math.sqrt(2))
+        if t_statistic is not None
+        else None
+    )
     return {
-        "mean": round(float(values.mean()), 3),
+        "n": n,
+        "mean": round(mean, 3),
+        "std": round(std, 3),
+        "std_error": round(std_error, 3) if std_error is not None else None,
         "ci95_low": round(float(np.quantile(draws, alpha / 2)), 3),
         "ci95_high": round(float(np.quantile(draws, 1 - alpha / 2)), 3),
+        "t_statistic": round(t_statistic, 3) if t_statistic is not None else None,
+        "p_value_normal_approx": (
+            round(p_value, 9) if p_value is not None else None
+        ),
+        "effect_size_dz": round(mean / std, 4) if std else None,
+        "sign_test": _sign_test(values),
+        "mde_80pct_power": _minimum_detectable_effect(std, n),
+        "mde_90pct_power": _minimum_detectable_effect(
+            std, n, power_z=Z_POWER_90
+        ),
+        "n_for_observed_effect_80pct_power": (
+            math.ceil(((Z_95 + Z_POWER_80) * std / abs(mean)) ** 2)
+            if mean
+            else None
+        ),
+        "n_for_ci_half_width_1_point": (
+            math.ceil((Z_95 * std) ** 2) if std else None
+        ),
         "samples": samples,
         "alpha": alpha,
         "seed": seed,
@@ -357,6 +449,55 @@ def ppo_update(
     return stats
 
 
+def _scenario_summary(
+    rows: list[dict], scenario: str, top1_score_tied: np.ndarray
+) -> dict:
+    """Per-family top-1 summary for one policy's own summary block."""
+    indices = [
+        index for index, row in enumerate(rows) if row["scenario"] == scenario
+    ]
+    subset = [rows[index] for index in indices]
+    return {
+        "decisions": len(subset),
+        "top1_pct": round(
+            100 * sum(row["policy_top1_is_best"] for row in subset) / len(subset), 2
+        ),
+        "top1_score_tied_pct": round(
+            100 * float(np.mean(top1_score_tied[indices])), 2
+        ),
+    }
+
+
+def _paired_scenario_deltas(per_state: list[dict]) -> dict:
+    """Per-family candidate-minus-reference score deltas on paired states.
+
+    This uses the reference checkpoint's actual choice, not the separate
+    ``baseline_rank`` heuristic that drives ``baseline_score`` in the summary.
+    """
+    result: dict[str, dict] = {}
+    for family in sorted({row["scenario"] for row in per_state}):
+        subset = [row for row in per_state if row["scenario"] == family]
+        deltas = np.asarray(
+            [row["candidate_score"] - row["reference_score"] for row in subset]
+        )
+        reference_scores = np.asarray([row["reference_score"] for row in subset])
+        reference_mean = float(reference_scores.mean()) if len(reference_scores) else 0.0
+        result[family] = {
+            "decisions": len(subset),
+            "mean_score_delta": round(float(deltas.mean()), 3),
+            "mean_reference_score": round(reference_mean, 3),
+            "relative_delta_pct": (
+                round(100 * float(deltas.mean()) / reference_mean, 3)
+                if reference_mean
+                else None
+            ),
+            "candidate_better": int(np.sum(deltas < -0.01)),
+            "candidate_worse": int(np.sum(deltas > 0.01)),
+            "candidate_tied": int(np.sum(np.abs(deltas) <= 0.01)),
+        }
+    return result
+
+
 def _summarise_rows(
     rows: list[dict],
     *,
@@ -441,29 +582,7 @@ def _summarise_rows(
         "violation_attempts": violation_attempts,
         "candidate_filter_rejections": rejected_candidates,
         "per_scenario": {
-            scenario: {
-                "decisions": sum(1 for row in rows if row["scenario"] == scenario),
-                "top1_pct": round(
-                    100
-                    * sum(
-                        1
-                        for row in rows
-                        if row["scenario"] == scenario and row["policy_top1_is_best"]
-                    )
-                    / max(1, sum(1 for row in rows if row["scenario"] == scenario)),
-                    2,
-                ),
-                "top1_score_tied_pct": round(
-                    100
-                    * sum(
-                        1
-                        for index, row in enumerate(rows)
-                        if row["scenario"] == scenario and top1_score_tied[index]
-                    )
-                    / max(1, sum(1 for row in rows if row["scenario"] == scenario)),
-                    2,
-                ),
-            }
+            scenario: _scenario_summary(rows, scenario, top1_score_tied)
             for scenario in sorted({row["scenario"] for row in rows})
         },
         "measurement_note": (
@@ -476,7 +595,9 @@ def _summarise_rows(
             "equivalent. Violation attempts are actions the policy selected that failed "
             "the independent validator; candidates are filtered before ranking, so this "
             "should be zero. Mean score fields are descriptive and the CP-SAT mean covers "
-            "only states where a CP-SAT candidate existed; compare regret instead."
+            "only states where a CP-SAT candidate existed; compare regret instead. "
+            "The baseline_* fields refer to the separate baseline_rank heuristic, not "
+            "to the PPO reference checkpoint; paired comparisons use the reference block."
         ),
     }
     if include_regret_deltas:
@@ -623,7 +744,7 @@ def _record_rollout(
             for seed in seeds:
                 state = initialise_state(scenario, seed_override=seed)
                 advance(state, 5 + (seed % 10))
-                for _ in range(STEPS_PER_EPISODE):
+                for step in range(STEPS_PER_EPISODE):
                     if state["status"] != "RUNNING":
                         break
                     prepared = _eligible_payload(state)
@@ -657,6 +778,7 @@ def _record_rollout(
                         {
                             "scenario": scenario,
                             "seed": seed,
+                            "step": step,
                             "global_vector": np.asarray(global_vector, dtype=np.float32),
                             "candidate_matrix": np.asarray(candidate_matrix, dtype=np.float32),
                             "candidates": [_record_candidate(item) for item in eligible],
@@ -716,6 +838,7 @@ def _score_records(
                 {
                     "scenario": record["scenario"],
                     "seed": record["seed"],
+                    "step": record["step"],
                     "policy_score": chosen["score"],
                     "best_score": best["score"],
                     "baseline_score": baseline_item["score"],
@@ -727,7 +850,7 @@ def _score_records(
                     "eligible_candidates": len(candidates),
                 }
             )
-    return _summarise_rows(
+    summary = _summarise_rows(
         rows,
         label=label,
         skipped=0,
@@ -742,6 +865,10 @@ def _score_records(
         ),
         include_regret_deltas=True,
     )
+    # Kept out of the public summary; evaluate() uses it to build the auditable
+    # per-state table and then removes it.
+    summary["_rows"] = rows
+    return summary
 
 
 
@@ -803,6 +930,8 @@ def evaluate(
         reference_regret = reference_paired.get("mean_regret_vs_best")
         candidate_deltas = candidate_paired.pop("regret_deltas_vs_best", [])
         reference_deltas = reference_paired.pop("regret_deltas_vs_best", [])
+        candidate_rows = candidate_paired.pop("_rows", [])
+        reference_rows = reference_paired.pop("_rows", [])
         paired_ok = (
             candidate_paired.get("decisions", 0) > 0
             and reference_paired.get("decisions", 0) > 0
@@ -818,10 +947,42 @@ def evaluate(
             else []
         )
         regret_difference = _paired_bootstrap_ci(paired_differences)
-        credible_improvement = bool(
-            paired_ok
-            and regret_difference["ci95_high"] is not None
+        sign_test = regret_difference["sign_test"]
+        sign_test_ok = bool(
+            sign_test["n"] < 10
+            or (
+                sign_test["favours_candidate"]
+                and sign_test["p_value_two_sided"] is not None
+                and sign_test["p_value_two_sided"] < 0.05
+            )
+        )
+        ci_excludes_zero = bool(
+            regret_difference["ci95_high"] is not None
             and regret_difference["ci95_high"] < 0
+        )
+        credible_improvement = bool(paired_ok and ci_excludes_zero and sign_test_ok)
+        per_state = (
+            [
+                {
+                    "scenario": candidate["scenario"],
+                    "seed": candidate["seed"],
+                    "step": candidate["step"],
+                    "candidate_score": round(float(candidate["policy_score"]), 3),
+                    "reference_score": round(float(reference["policy_score"]), 3),
+                    "best_score": round(float(candidate["best_score"]), 3),
+                    "candidate_regret": round(
+                        float(candidate["policy_score"] - candidate["best_score"]), 3
+                    ),
+                    "reference_regret": round(
+                        float(reference["policy_score"] - reference["best_score"]), 3
+                    ),
+                }
+                for candidate, reference in zip(candidate_rows, reference_rows)
+            ]
+            if paired_ok
+            and len(candidate_rows) == len(reference_rows)
+            and candidate_rows
+            else []
         )
         deterministic_items = [
             min(record["candidates"], key=lambda item: item["score"])
@@ -878,9 +1039,13 @@ def evaluate(
                     "candidate is better"
                 ),
                 **regret_difference,
+                "ci_excludes_zero": ci_excludes_zero,
+                "sign_test_ok": sign_test_ok,
                 "credible_improvement": credible_improvement,
             },
             "deterministic_selection": deterministic_selection,
+            "per_scenario_delta_vs_reference": _paired_scenario_deltas(per_state),
+            "per_state": per_state,
             "top1_delta_vs_reference": (
                 round(
                     candidate_paired["policy_top1_matches_measured_best_pct"]
@@ -903,14 +1068,19 @@ def evaluate(
                 regret_difference["ci95_low"],
                 regret_difference["ci95_high"],
             ],
+            "sign_test_p_value": regret_difference["sign_test"]["p_value_two_sided"],
+            "minimum_detectable_effect_80pct_power": regret_difference[
+                "mde_80pct_power"
+            ],
             "credible_improvement": credible_improvement,
             "improvement_demonstrated": credible_improvement,
             "note": (
                 "A candidate may only replace the deployed checkpoint when the "
-                "paired regret difference is negative and its 95% bootstrap "
-                "confidence interval excludes zero. The deterministic selection "
-                "already attains zero regret under this objective and is reported "
-                "as the ceiling."
+                "paired regret difference is negative, its 95% bootstrap "
+                "confidence interval excludes zero, and (when there are at least "
+                "10 non-tied pairs) an exact sign test favours the candidate at "
+                "p < 0.05. The deterministic selection already attains zero "
+                "regret under this objective and is reported as the ceiling."
             ),
         }
     evaluation["held_out_scenarios"] = list(scenarios or EVAL_SCENARIOS)
@@ -949,6 +1119,14 @@ def _assess_promotion(evaluation: dict) -> dict:
                 f"(candidate-minus-reference difference CI {low} to {high} "
                 "includes zero)."
             )
+        elif not difference.get("sign_test_ok", True):
+            sign_test = difference.get("sign_test") or {}
+            reasons.append(
+                "Paired regret CI excludes zero, but the exact sign test does not "
+                f"favour the candidate ({sign_test.get('positive')} states worse, "
+                f"{sign_test.get('negative')} better, p="
+                f"{sign_test.get('p_value_two_sided')})."
+            )
         else:
             reasons.append("Paired mean regret did not improve.")
 
@@ -976,6 +1154,23 @@ def _assess_promotion(evaluation: dict) -> dict:
             f"pipeline's deterministic selection {deterministic_score}."
         )
 
+    family_regressions = []
+    for family, stats in (paired.get("per_scenario_delta_vs_reference") or {}).items():
+        relative = stats.get("relative_delta_pct")
+        if relative is not None and relative > 5.0:
+            family_regressions.append(
+                (family, relative, stats.get("mean_score_delta"))
+            )
+    if family_regressions:
+        detail = "; ".join(
+            f"{family} +{relative:.2f}% ({delta:+.2f} points)"
+            for family, relative, delta in family_regressions
+        )
+        reasons.append(
+            "Mean measured score regressed by more than 5% in "
+            f"{len(family_regressions)} held-out scenario families: {detail}."
+        )
+
     candidate_inference = candidate.get("inference_time_ms_mean")
     reference_inference = reference.get("inference_time_ms_mean")
     if (
@@ -988,18 +1183,47 @@ def _assess_promotion(evaluation: dict) -> dict:
             f"{candidate_inference} ms."
         )
 
+    deterministic_margin_pct = (
+        round(100 * (candidate_score / deterministic_score - 1), 3)
+        if candidate_score is not None and deterministic_score not in (None, 0)
+        else None
+    )
     return {
+        "decision": "PROMOTE" if not reasons else "DO_NOT_PROMOTE",
         "baseline_checkpoint_replaced": False,
         "recommended": not reasons,
         "reasons": reasons or ["All promotion checks passed."],
+        "evidence": {
+            "paired_states": difference.get("n"),
+            "regret_difference_mean": difference.get("mean"),
+            "regret_difference_ci95": [
+                difference.get("ci95_low"),
+                difference.get("ci95_high"),
+            ],
+            "sign_test_p_value": (difference.get("sign_test") or {}).get(
+                "p_value_two_sided"
+            ),
+            "effect_size_dz": difference.get("effect_size_dz"),
+            "minimum_detectable_effect_80pct_power": difference.get(
+                "mde_80pct_power"
+            ),
+            "deterministic_margin_pct": deterministic_margin_pct,
+        },
         "thresholds": {
             "paired_regret": (
                 "strictly lower than reference, with a 95% bootstrap confidence "
                 "interval that excludes zero"
             ),
+            "sign_test": (
+                "exact sign test favours the candidate at p < 0.05 when there are "
+                "at least 10 non-tied pairs"
+            ),
             "mean_delay": "no more than 5% above reference",
             "mean_score_vs_deterministic_selection": (
                 "no more than 5% above the pipeline's deterministic selection"
+            ),
+            "per_family_score_regression": (
+                "no held-out family more than 5% above its reference mean score"
             ),
             "mean_inference_ms": "no more than 3x reference",
         },
@@ -1173,17 +1397,26 @@ def main() -> int:
             "rule": (
                 "Replace backend/ml/artifacts/ppo_policy.pt only if (1) the 95% "
                 "paired bootstrap interval of the regret difference excludes zero, "
-                "(2) mean measured delay does not rise by more than 5% versus the "
-                "reference, (3) mean score is not more than 5% above the pipeline's "
-                "deterministic selection (the zero-regret ceiling for this "
-                "objective), and (4) inference time stays acceptable. Promotion "
-                "always requires engineering review and never happens automatically."
+                "(2) the exact sign test favours the candidate at p < 0.05 when "
+                "there are at least 10 non-tied pairs, (3) mean measured delay "
+                "does not rise by more than 5% versus the reference, (4) mean "
+                "score is not more than 5% above the pipeline's deterministic "
+                "selection (the zero-regret ceiling for this objective), (5) no "
+                "held-out family regresses more than 5%, and (6) inference time "
+                "stays acceptable. Promotion always requires engineering review "
+                "and never happens automatically."
             ),
         },
     }
 
     args.output.mkdir(parents=True, exist_ok=True)
-    save_policy(model, args.output / "ppo_policy.pt", metadata)
+    # The checkpoint embeds metadata but no consumer reads it; keep the large
+    # per-state audit table in the JSON report only.
+    checkpoint_metadata = json.loads(json.dumps(metadata))
+    checkpoint_metadata.get("evaluation", {}).get(
+        "paired_comparison", {}
+    ).pop("per_state", None)
+    save_policy(model, args.output / "ppo_policy.pt", checkpoint_metadata)
     (args.output / "ppo_metrics.json").write_text(json.dumps(metadata, indent=2))
     print(json.dumps(evaluation, indent=2))
     print(f"Saved artifacts to {args.output}")
