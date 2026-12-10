@@ -76,7 +76,13 @@ def _weighted_delay(state: dict) -> float:
     now = int(state["sim_time_min"])
     total = 0.0
     for train in state["trains"]:
-        weight = max(1, 6 - int(train["priority"]))
+        # Priories are 1 (highest) .. 5 (lowest); unknown priorities get the
+        # lowest weight so a malformed record cannot silently dominate scoring.
+        try:
+            priority = int(train["priority"])
+        except (KeyError, TypeError, ValueError):
+            priority = 5
+        weight = max(1, 6 - priority)
         total += weight * projected_delay(train, now)
     return round(total, 2)
 
@@ -87,6 +93,17 @@ def _residual_penalty(conflicts: list[dict]) -> int:
         for conflict in conflicts
         if conflict["type"] != "DELAY_RISK"
     )
+
+
+def _candidate_score(weighted_delay: float | None, residual_penalty: int) -> float:
+    """Score a candidate as measured weighted delay plus residual penalty.
+
+    A measured delay of 0.0 is a valid, perfect outcome. Only a genuinely
+    missing measurement (``None``) is replaced by a large sentinel so it can
+    never be selected.
+    """
+    base = weighted_delay if weighted_delay is not None else 10**9
+    return base + residual_penalty
 
 
 def _outcome_payload(
@@ -462,9 +479,7 @@ def generate_recommendation(
                 "means this action cannot be presented as executable."
             )
         score = (
-            (weighted or 10**9) + residual_penalty
-            if eligible
-            else None
+            _candidate_score(weighted, residual_penalty) if eligible else None
         )
         evaluations.append(
             {
@@ -479,6 +494,16 @@ def generate_recommendation(
                 "eligible": eligible,
                 "rejection_reason": rejection_reason,
                 "score": score,
+                "score_breakdown": {
+                    "weighted_delay": weighted,
+                    "residual_penalty": residual_penalty,
+                    "total": score,
+                    "formula": (
+                        "weighted_delay + residual_penalty"
+                        if eligible
+                        else None
+                    ),
+                },
                 "expected_outcome": _outcome_payload(
                     {
                         **outcome,
@@ -533,7 +558,11 @@ def generate_recommendation(
         and cpsat_candidate
         and ppo_top_id != cpsat_candidate["candidate"]["id"]
     )
+    # ``disagreement`` is the headline model-vs-solver signal. It is kept
+    # separate from a ranker disagreeing with the measured recommendation so
+    # neither signal is silently folded into the other.
     disagreement = ppo_vs_cpsat_disagreement
+    recommendation_disagreement = bool(ppo_disagreement or cpsat_disagreement)
 
     if not selected:
         evidence_status = NO_FEASIBLE_SOLUTION
@@ -618,6 +647,19 @@ def generate_recommendation(
             "residual_conflicts": selected["expected_outcome"]["residual_conflicts"],
             "horizon_minutes": apply_minutes,
         }
+        action_validation_checks = [
+            {**check, "phase": "ACTION"}
+            for check in selected["action_validation"].get("checks", [])
+        ]
+        outcome_validation_checks = [
+            {**check, "phase": "OUTCOME"}
+            for check in (
+                (selected["outcome"].get("validation") or {}).get("checks") or []
+            )
+        ]
+        combined_validation_checks = (
+            action_validation_checks + outcome_validation_checks
+        )
         recommended_payload = {
             "candidate_id": candidate["id"],
             "label": candidate["label"],
@@ -628,26 +670,49 @@ def generate_recommendation(
             "validation_status": selected["outcome_status"],
             "action_validation_status": selected["action_validation"]["status"],
             "validation_summary": {
-                "checks_total": len(selected["action_validation"].get("checks", [])),
+                "checks_total": len(combined_validation_checks),
                 "checks_passed": sum(
                     1
-                    for check in selected["action_validation"].get("checks", [])
+                    for check in combined_validation_checks
                     if check["status"] == "PASS"
                 ),
                 "checks_warned": sum(
                     1
-                    for check in selected["action_validation"].get("checks", [])
+                    for check in combined_validation_checks
                     if check["status"] == "WARN"
                 ),
                 "checks_failed": sum(
                     1
-                    for check in selected["action_validation"].get("checks", [])
+                    for check in combined_validation_checks
                     if check["status"] == "FAIL"
                 ),
-                "validator_version": selected["action_validation"].get("validator_version"),
+                "action_checks_total": len(action_validation_checks),
+                "outcome_checks_total": len(outcome_validation_checks),
+                "validator_version": selected["action_validation"].get("validator_version")
+                or (
+                    (selected["outcome"].get("validation") or {}).get(
+                        "validator_version"
+                    )
+                ),
             },
             "weighted_delay": selected["weighted_delay"],
             "score": selected["score"],
+            "score_breakdown": selected["score_breakdown"],
+            "selection_rule_id": "MIN_MEASURED_SCORE",
+            # Full validator checks from both phases (action admissibility and
+            # projected-outcome state) so explanations and the UI can report
+            # exactly which constraints passed, warned or failed.
+            "validation_checks": [
+                {
+                    "id": check.get("id"),
+                    "phase": check.get("phase"),
+                    "description": check.get("description"),
+                    "status": check.get("status"),
+                    "detail": check.get("detail"),
+                    "hard": bool(check.get("hard", True)),
+                }
+                for check in combined_validation_checks[:60]
+            ],
         }
 
     alternatives = []
@@ -668,6 +733,7 @@ def generate_recommendation(
                 "expected_outcome": item["expected_outcome"],
                 "weighted_delay": item["weighted_delay"],
                 "score": item["score"],
+                "score_breakdown": item["score_breakdown"],
             }
         )
 
@@ -801,6 +867,10 @@ def generate_recommendation(
         "message": optimizer_result.get("message"),
         "objective_value": optimizer_result.get("objective_value"),
         "objective_bound": optimizer_result.get("objective_bound"),
+        "optimality_gap_pct": optimizer_result.get("optimality_gap_pct"),
+        "objective_breakdown": optimizer_result.get("objective_breakdown"),
+        "binding_constraints": optimizer_result.get("binding_constraints", []),
+        "horizon_min": optimizer_result.get("horizon_min", horizon_min),
         "is_optimal": bool(optimizer_result.get("is_optimal")),
         "objective_profile": optimizer_result.get("objective_profile"),
         "objective_weights": optimizer_result.get("objective_weights"),
@@ -909,6 +979,7 @@ def generate_recommendation(
             for candidate in baseline
         ],
         "disagreement": disagreement,
+        "recommendation_disagreement": recommendation_disagreement,
         "disagreement_detail": {
             "ppo_top_candidate_id": ppo_top_id if ppo_result.get("available") else None,
             "cpsat_candidate_id": cpsat_candidate["candidate"]["id"] if cpsat_candidate else None,
@@ -916,12 +987,14 @@ def generate_recommendation(
             "ppo_disagreement": ppo_disagreement,
             "cpsat_disagreement": cpsat_disagreement,
             "ppo_vs_cpsat_disagreement": ppo_vs_cpsat_disagreement,
+            "recommendation_disagreement": recommendation_disagreement,
             "selection_rule": (
                 "The recommendation is the eligible candidate with the lowest measured "
                 "weighted delay plus residual conflict penalty. PPO and CP-SAT rankings "
                 "are shown separately; disagreement is never silently resolved."
             ),
         },
+        "selection_rule_id": "MIN_MEASURED_SCORE",
         "quantitative_evidence": quantitative,
         "comparison": comparison,
         "explanation": explanation,

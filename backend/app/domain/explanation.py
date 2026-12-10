@@ -8,11 +8,48 @@ from __future__ import annotations
 
 from .state import format_minutes, projected_delay
 
+# Recommendations are valid for one decision window. Kept as an explicit
+# constant so the evidence and the UI cannot disagree about the expiry.
+VALIDITY_WINDOW_MIN = 15
+
 
 def _fmt(value, suffix: str = "") -> str:
     if value is None:
         return "not available"
     return f"{value}{suffix}"
+
+
+def _metric(value, suffix: str = "") -> str:
+    """Format a measured metric without pretending a missing value is zero."""
+    if value is None:
+        return "not measured"
+    return f"{value}{suffix}"
+
+
+def _corridor_label(state: dict) -> str:
+    """Derive the corridor label from the configured network, never hard-code it."""
+    stations = (state.get("network") or {}).get("stations") or []
+    if stations:
+        return f"{stations[0]['id']}–{stations[-1]['id']}"
+    return "configured corridor"
+
+
+def _active_train_count(state: dict) -> int:
+    return sum(
+        1 for train in state.get("trains", []) if train.get("status") != "COMPLETED"
+    )
+
+
+def _check_status_label(status: str | None) -> str:
+    return {
+        "PASS": "PASSED",
+        "WARN": "WARNING",
+        "FAIL": "FAILED",
+    }.get(str(status or ""), str(status or "UNKNOWN"))
+
+
+def _recommended_checks(recommended: dict | None) -> list[dict]:
+    return list((recommended or {}).get("validation_checks") or [])
 
 
 def _conflict_sentence(conflict: dict) -> str:
@@ -35,6 +72,7 @@ def build_explanation(
     data_issues: list[str] | None = None,
 ) -> dict:
     now = int(state["sim_time_min"])
+    active_trains = _active_train_count(state)
     trains = {train["id"]: train for train in state["trains"]}
     actionable = [conflict for conflict in conflicts if conflict["type"] != "DELAY_RISK"]
     primary = actionable[0] if actionable else (conflicts[0] if conflicts else None)
@@ -175,13 +213,25 @@ def build_explanation(
         q4 = "No recommendation is available from the current evidence."
 
     checks = (recommended or {}).get("validation_summary", {})
+    recommended_checks = _recommended_checks(recommended)
+    executed_check_text = ", ".join(
+        sorted(
+            {
+                str(check.get("description") or check.get("id"))
+                for check in recommended_checks
+            }
+        )
+    )
     q5 = (
-        f"The independent validator ({checks.get('validator_version', 'validator')}) evaluated "
-        f"{checks.get('checks_total', 0)} checks: {checks.get('checks_passed', 0)} passed, "
+        f"The independent validator ({checks.get('validator_version', 'validator')}) executed "
+        f"{checks.get('checks_total', 0)} check(s): {checks.get('checks_passed', 0)} passed, "
         f"{checks.get('checks_warned', 0)} warned, {checks.get('checks_failed', 0)} failed. "
-        "Checks cover block exclusivity, headway, directional restrictions, platform capacity, "
-        "closures, dwell/continuity, timetable departure rules and configured priority policy. "
-        "Constraint feasibility is evaluated against synthetic assumptions, not verified "
+        + (
+            f"Executed checks: {executed_check_text}. "
+            if executed_check_text
+            else "No executable check was recorded for this action. "
+        )
+        + "Constraint feasibility is evaluated against synthetic assumptions, not verified "
         "signalling regulations."
     )
 
@@ -309,18 +359,23 @@ def build_explanation(
         f"Model disagreement: {'yes' if disagreement else 'no'}",
     ]
 
+    constraint_evidence = [
+        {
+            "constraint_id": check.get("id"),
+            "name": check.get("description"),
+            "status": _check_status_label(check.get("status")),
+        }
+        for check in recommended_checks
+    ]
+
     structured_reasoning = {
         "1_operational_situation": q1,
         "2_primary_problem": q3,
         "3_recommended_action": recommended.get("description", "Continue without intervention.") if recommended else "No action recommended.",
         "4_operational_reasoning": q4,
-        "5_railway_constraints_considered": [
-            {"constraint_id": "HC-001", "name": "Block Exclusivity", "status": "VERIFIED"},
-            {"constraint_id": "HC-002", "name": "Absolute Block Headway", "status": "VERIFIED"},
-            {"constraint_id": "HC-003", "name": "Single-Line Crossing", "status": "VERIFIED"},
-            {"constraint_id": "HC-005", "name": "Platform Capacity", "status": "VERIFIED"},
-            {"constraint_id": "HC-007", "name": "Block & Platform Closures", "status": "VERIFIED"},
-        ],
+        # Only checks the independent validator actually executed are reported.
+        # An empty list is honest: it means no executable action was validated.
+        "5_railway_constraints_considered": constraint_evidence,
         "6_alternative_options_evaluated": [
             {
                 "label": alt.get("label"),
@@ -337,116 +392,217 @@ def build_explanation(
         "8_consequences_of_no_action": q10,
         "9_verified_evidence": [
             f"State version: {state.get('version')}",
-            f"Active trains: {len(state.get('trains', []))}",
+            f"Active trains: {active_trains}",
             f"CP-SAT status: {optimizer.get('status')}",
             f"Validator checks passed: {checks.get('checks_passed', 0)}/{checks.get('checks_total', 0)}",
         ],
         "10_residual_uncertainty": q9,
     }
 
-    # v2.9 Structured Recommendation Evidence Model (Sections A through K)
+    # v2.9 Structured Recommendation Evidence Model (Sections A through K).
+    # Every value is derived from this run's state, conflicts, measured
+    # outcomes and executed validator checks. Nothing is hard-coded as
+    # "SATISFIED", "VERIFIED" or an invented ± uncertainty band.
     best_alt = next((alt for alt in alternatives if alt.get("eligible") and (not recommended or alt.get("candidate_id") != recommended.get("candidate_id"))), None)
     no_act_alt = next((alt for alt in alternatives if alt.get("action", {}).get("type") == "DO_NOTHING"), None)
     rec_outcome = (recommended or {}).get("expected_outcome", {})
     alt_outcome = (best_alt or {}).get("expected_outcome", {})
     base_outcome = (baseline or (no_act_alt or {}).get("expected_outcome", {}))
+    action = (recommended or {}).get("action") or {}
+
+    corridor = _corridor_label(state)
+    occupied_blocks = sum(
+        1
+        for value in state.get("block_occupancy", {}).values()
+        if value.get("train_id")
+    )
+    horizon = (
+        rec_outcome.get("simulation_minutes")
+        or optimizer.get("horizon_min")
+        or "stated"
+    )
+    recommended_validation_status = (
+        (recommended or {}).get("action_validation_status")
+        or (recommended or {}).get("validation_status")
+    )
+    alternative_validation_status = (best_alt or {}).get("action_validation_status")
+    no_action_validation_status = (no_act_alt or {}).get("action_validation_status")
+
+    def _value(payload: dict, key: str):
+        value = (payload or {}).get(key)
+        return value if isinstance(value, (int, float)) else None
+
+    rec_total_delay = _value(rec_outcome, "total_delay_min")
+    base_total_delay = _value(base_outcome, "total_delay_min")
+    delay_savings = (
+        base_total_delay - rec_total_delay
+        if rec_total_delay is not None and base_total_delay is not None
+        else None
+    )
+    conflict_reduction = rec_outcome.get("conflict_reduction")
 
     situation_text = (
-        f"At {format_minutes(now)}, the corridor NDL–VSN comprises {len(state.get('trains', []))} active trains. "
-        f"Section occupancy is {len(state.get('block_occupancy', {}))} blocks; {len(conflicts)} conflict(s) detected, "
-        f"with {len(actionable)} actionable regulation event(s) requiring controller decision."
+        f"At {format_minutes(now)}, the {corridor} corridor has {active_trains} active "
+        f"train(s) and {occupied_blocks} occupied block(s). {len(conflicts)} conflict(s) "
+        f"were detected, of which {len(actionable)} are actionable regulation events."
     )
     detection_text = (
-        f"Forward simulation detected {primary['type'] if primary else 'CONGESTION_RISK'}: "
+        f"Forward simulation detected {primary['type'] if primary else 'NO_ACTIONABLE_CONFLICT'}: "
         + (_conflict_sentence(primary) if primary else "Normal scheduled traffic flow.")
     )
 
     evidence_items = [
-        {"metric": "Corridor Active Trains", "value": str(len(state.get("trains", []))), "evidence_class": "OBSERVED", "source": "SIMULATION_STATE"},
-        {"metric": "Current Simulation Time", "value": format_minutes(now), "evidence_class": "OBSERVED", "source": "SIMULATION_CLOCK"},
-        {"metric": "Actionable Conflicts", "value": str(len(actionable)), "evidence_class": "CALCULATED", "source": "FORWARD_INTERVAL_CHECK"},
-        {"metric": "CP-SAT Solver Status", "value": str(optimizer.get("status", "UNKNOWN")), "evidence_class": "CALCULATED", "source": "OR_TOOLS_CPSAT"},
-        {"metric": "Independent Validation Checks", "value": f"{checks.get('checks_passed', 0)}/{checks.get('checks_total', 0)} Passed", "evidence_class": "CALCULATED", "source": "INDEPENDENT_VALIDATOR"},
+        {"id": "E1", "fact": "Active trains (excluding completed)", "value": str(active_trains), "category": "OBSERVED", "source": "SIMULATION_STATE", "evidence_class": "OBSERVED"},
+        {"id": "E2", "fact": "Current simulation time", "value": format_minutes(now), "category": "OBSERVED", "source": "SIMULATION_CLOCK", "evidence_class": "OBSERVED"},
+        {"id": "E3", "fact": "Actionable conflicts", "value": str(len(actionable)), "category": "CALCULATED", "source": "FORWARD_INTERVAL_CHECK", "evidence_class": "CALCULATED"},
+        {"id": "E4", "fact": "CP-SAT solver status", "value": str(optimizer.get("status", "UNKNOWN")), "category": "CALCULATED", "source": "OR_TOOLS_CPSAT", "evidence_class": "CALCULATED"},
+        {"id": "E5", "fact": "Independent validator checks passed", "value": f"{checks.get('checks_passed', 0)}/{checks.get('checks_total', 0)}", "category": "CALCULATED", "source": "INDEPENDENT_VALIDATOR", "evidence_class": "CALCULATED"},
     ]
     if recommended:
-        evidence_items.append({"metric": "Projected Delay Savings", "value": f"{max(0, (base_outcome.get('total_delay_min', 0) or 0) - (rec_outcome.get('total_delay_min', 0) or 0))} min", "evidence_class": "PREDICTED", "source": "CLONED_SIMULATION"})
-        evidence_items.append({"metric": "Downstream Conflict Reduction", "value": f"{rec_outcome.get('conflict_reduction', 0)} resolved", "evidence_class": "PREDICTED", "source": "CLONED_SIMULATION"})
+        evidence_items.append(
+            {
+                "id": "E6",
+                "fact": "Predicted total-delay change versus no intervention",
+                "value": "not measured" if delay_savings is None else f"{delay_savings:+d} min",
+                "category": "PREDICTED",
+                "source": "CLONED_SIMULATION",
+                "evidence_class": "PREDICTED",
+            }
+        )
+        evidence_items.append(
+            {
+                "id": "E7",
+                "fact": "Predicted actionable-conflict change",
+                "value": (
+                    "not measured"
+                    if conflict_reduction is None
+                    else f"{conflict_reduction:+d}"
+                ),
+                "category": "PREDICTED",
+                "source": "CLONED_SIMULATION",
+                "evidence_class": "PREDICTED",
+            }
+        )
 
+    # Constraint rows come only from the checks the validator actually ran.
     hard_constraints_list = [
-        {"id": "HC-001", "name": "Block Exclusivity", "status": "SATISFIED", "evidence_class": "CALCULATED"},
-        {"id": "HC-002", "name": "Section Headway Margin", "status": "SATISFIED", "evidence_class": "CALCULATED"},
-        {"id": "HC-003", "name": "Single-Line Bidirectional Clearance", "status": "SATISFIED", "evidence_class": "CALCULATED"},
-        {"id": "HC-004", "name": "Platform Capacity Limit", "status": "SATISFIED", "evidence_class": "CALCULATED"},
-        {"id": "HC-005", "name": "Junction Throat Capacity (MLG)", "status": "SATISFIED", "evidence_class": "CALCULATED"},
-        {"id": "HC-006", "name": "Temporary Speed Restrictions (TSR)", "status": "SATISFIED", "evidence_class": "CALCULATED"},
+        {
+            "id": check.get("id"),
+            "phase": check.get("phase"),
+            "description": check.get("description"),
+            "status": _check_status_label(check.get("status")),
+            "detail": check.get("detail"),
+            "evidence_class": "CALCULATED",
+        }
+        for check in recommended_checks
     ]
-    soft_constraints_list = [
-        {"id": "SC-001", "name": "Passenger Train Priority Preference", "status": "ACTIVE"},
-        {"id": "SC-002", "name": "Timetable Departure Non-Earliness", "status": "ACTIVE"},
-        {"id": "SC-003", "name": "Minimum Dwell Buffer Preservation", "status": "ACTIVE"},
-    ]
+    soft_constraints_list: list[dict] = []
 
-    trade_offs_data = {
-        "gained": [
-            f"Resolves {rec_outcome.get('conflict_reduction', 1)} imminent movement conflict(s) before disruption cascades.",
-            f"Reduces corridor-wide delay by {max(0, (base_outcome.get('total_delay_min', 0) or 0) - (rec_outcome.get('total_delay_min', 0) or 0))} min over 75-min horizon.",
-            "Preserves clear block authority for higher priority traffic.",
-        ],
-        "sacrificed": [
-            f"Imposes controlled station detention on lower-priority traffic (max hold {recommended.get('action', {}).get('hold_min', 0)} min)." if recommended and recommended.get("action", {}).get("hold_min") else "Consumes scheduled timetable dwell buffer.",
-            "Consumes loop line capacity during meet-pass waiting period.",
-        ],
-    }
+    gained: list[str] = []
+    if conflict_reduction is not None:
+        gained.append(
+            f"Predicted change in actionable conflicts: {conflict_reduction:+d} over the "
+            f"{horizon}-minute cloned-simulation horizon."
+        )
+    if delay_savings is not None:
+        if delay_savings > 0:
+            gained.append(
+                f"Predicted total delay is {delay_savings} min lower than no intervention "
+                f"in the cloned {horizon}-minute simulation."
+            )
+        else:
+            gained.append(
+                f"No total-delay saving versus no intervention was measured "
+                f"({delay_savings:+d} min change)."
+            )
+    if recommended_checks:
+        passed = sum(1 for check in recommended_checks if check.get("status") == "PASS")
+        gained.append(
+            f"{passed}/{len(recommended_checks)} executed independent validator checks passed."
+        )
+    if not gained:
+        gained.append("No measured benefit can be claimed from the available evidence.")
+
+    sacrificed: list[str] = []
+    hold_min = action.get("hold_min")
+    if hold_min:
+        sacrificed.append(
+            f"Imposes {hold_min} min of controlled station detention on "
+            f"{action.get('train_id')} at {action.get('station_id')}."
+        )
+    if action.get("type") == "SCHEDULE":
+        holds = action.get("holds") or []
+        if holds:
+            sacrificed.append(
+                f"The CP-SAT schedule contains {len(holds)} hold instruction(s): "
+                + "; ".join(
+                    f"{hold.get('train_id')} {hold.get('hold_min')} min at {hold.get('station_id')}"
+                    for hold in holds
+                )
+                + "."
+            )
+    if not sacrificed:
+        sacrificed.append(
+            "No material operational sacrifice was identified in the cloned-simulation "
+            "measurement. This is not a safety certification."
+        )
 
     comparison_matrix = [
         {
-            "metric": "Expected Total Delay",
-            "recommended": f"{rec_outcome.get('total_delay_min', 'n/a')} min",
-            "alternative": f"{alt_outcome.get('total_delay_min', 'n/a')} min" if best_alt else "None",
-            "no_action_baseline": f"{base_outcome.get('total_delay_min', 'n/a')} min",
+            "attribute": "Expected Total Delay",
+            "recommended": _metric(rec_outcome.get("total_delay_min"), " min"),
+            "best_alternative": _metric(alt_outcome.get("total_delay_min"), " min") if best_alt else "None",
+            "no_action_baseline": _metric(base_outcome.get("total_delay_min"), " min"),
+            "operational_significance": "Lower is better; cloned-simulation estimate.",
             "evidence_class": "PREDICTED",
         },
         {
-            "metric": "Average Train Delay",
-            "recommended": f"{rec_outcome.get('average_delay_min', 'n/a')} min",
-            "alternative": f"{alt_outcome.get('average_delay_min', 'n/a')} min" if best_alt else "None",
-            "no_action_baseline": f"{base_outcome.get('average_delay_min', 'n/a')} min",
+            "attribute": "Average Train Delay",
+            "recommended": _metric(rec_outcome.get("average_delay_min"), " min"),
+            "best_alternative": _metric(alt_outcome.get("average_delay_min"), " min") if best_alt else "None",
+            "no_action_baseline": _metric(base_outcome.get("average_delay_min"), " min"),
+            "operational_significance": "Lower is better; cloned-simulation estimate.",
             "evidence_class": "PREDICTED",
         },
         {
-            "metric": "Residual Conflicts",
-            "recommended": str(len(rec_outcome.get("residual_conflicts", []))),
-            "alternative": str(len(alt_outcome.get("residual_conflicts", []))) if best_alt else "None",
-            "no_action_baseline": str(len(base_outcome.get("residual_conflicts", []))),
+            "attribute": "Residual Conflicts",
+            "recommended": _metric(len(rec_outcome["residual_conflicts"]) if "residual_conflicts" in rec_outcome else None),
+            "best_alternative": _metric(len(alt_outcome["residual_conflicts"]) if best_alt else None),
+            "no_action_baseline": _metric(len(base_outcome["residual_conflicts"]) if "residual_conflicts" in base_outcome else None),
+            "operational_significance": "Actionable conflicts remaining after the horizon.",
             "evidence_class": "PREDICTED",
         },
         {
-            "metric": "On-Time Performance",
-            "recommended": f"{rec_outcome.get('on_time_performance_pct', 'n/a')}%",
-            "alternative": f"{alt_outcome.get('on_time_performance_pct', 'n/a')}%" if best_alt else "None",
-            "no_action_baseline": f"{base_outcome.get('on_time_performance_pct', 'n/a')}%",
+            "attribute": "On-Time Performance",
+            "recommended": _metric(rec_outcome.get("on_time_performance_pct"), "%"),
+            "best_alternative": _metric(alt_outcome.get("on_time_performance_pct"), "%") if best_alt else "None",
+            "no_action_baseline": _metric(base_outcome.get("on_time_performance_pct"), "%"),
+            "operational_significance": "Cloned-simulation estimate, not a timetable forecast.",
             "evidence_class": "PREDICTED",
         },
         {
-            "metric": "Corridor Throughput",
-            "recommended": f"{rec_outcome.get('throughput_trains_per_hour', 'n/a')} tph",
-            "alternative": f"{alt_outcome.get('throughput_trains_per_hour', 'n/a')} tph" if best_alt else "None",
-            "no_action_baseline": f"{base_outcome.get('throughput_trains_per_hour', 'n/a')} tph",
+            "attribute": "Corridor Throughput",
+            "recommended": _metric(rec_outcome.get("throughput_trains_per_hour"), " tph"),
+            "best_alternative": _metric(alt_outcome.get("throughput_trains_per_hour"), " tph") if best_alt else "None",
+            "no_action_baseline": _metric(base_outcome.get("throughput_trains_per_hour"), " tph"),
+            "operational_significance": "Cloned-simulation estimate.",
             "evidence_class": "PREDICTED",
         },
         {
-            "metric": "Operational Feasibility",
-            "recommended": "VERIFIED (0 Violations)",
-            "alternative": "VERIFIED" if (best_alt and best_alt.get("eligible")) else "REJECTED",
-            "no_action_baseline": "INFEASIBLE (Safety Violations)",
+            "attribute": "Independent Validation",
+            "recommended": _fmt(recommended_validation_status),
+            "best_alternative": _fmt(alternative_validation_status) if best_alt else "None",
+            "no_action_baseline": _fmt(no_action_validation_status),
+            "operational_significance": "Configured-constraint validator only; not a real-world safety certification.",
             "evidence_class": "CALCULATED",
         },
         {
-            "metric": "Uncertainty Margin",
-            "recommended": "±3.5 min",
-            "alternative": "±5.0 min",
-            "no_action_baseline": "±8.0 min",
-            "evidence_class": "PREDICTED",
+            "attribute": "Measurement Basis",
+            "recommended": rec_outcome.get("measurement") or "not available",
+            "best_alternative": alt_outcome.get("measurement") if best_alt else "None",
+            "no_action_baseline": base_outcome.get("measurement") or "not available",
+            "operational_significance": "Deterministic cloned simulation; no probabilistic forecast or confidence percentage.",
+            "evidence_class": "OBSERVED",
         },
     ]
 
@@ -455,11 +611,25 @@ def build_explanation(
             "title": "A. Operational Situation",
             "content": situation_text,
             "evidence_class": "OBSERVED",
+            "operational_posture": (
+                "REGULATION_REQUIRED" if actionable else "NORMAL_OPERATION"
+            ),
+            "active_trains_count": active_trains,
+            "corridor_state": corridor,
         },
         "B_detection": {
             "title": "B. Problem / Opportunity Detection",
             "content": detection_text,
-            "evidence_class": "PREDICTED",
+            "evidence_class": "CALCULATED",
+            "primary_conflict_type": primary.get("type") if primary else None,
+            "location_summary": (
+                (primary.get("location") or {}).get("label") if primary else "No active conflict"
+            ),
+            "time_to_conflict_min": (
+                max(0, int(primary["start_min"]) - now)
+                if primary and primary.get("start_min") is not None
+                else None
+            ),
         },
         "C_evidence": {
             "title": "C. Observations and Calculations",
@@ -467,14 +637,33 @@ def build_explanation(
         },
         "D_constraints": {
             "title": "D. Operational Constraints",
-            "hard_constraints": hard_constraints_list,
-            "soft_constraints": soft_constraints_list,
+            "validation_status": recommended_validation_status,
+            "hard_constraints_checked": hard_constraints_list,
+            "soft_constraints_evaluated": soft_constraints_list,
+            "note": (
+                "Only checks executed by the independent validator are listed. "
+                "An empty list means no executable action was validated."
+            ),
         },
         "E_recommended_action": {
             "title": "E. Recommended Action",
-            "action_type": (recommended.get("action") or {}).get("type") if recommended else "NONE",
+            "action_type": action.get("type") if recommended else "NONE",
             "label": recommended.get("label", "No action") if recommended else "No intervention",
             "description": recommended.get("description", "Continue current operation.") if recommended else "No action recommended.",
+            "target_train_id": action.get("train_id"),
+            "location": (
+                action.get("station_id")
+                or action.get("section_id")
+                or ((primary.get("location") or {}).get("label") if primary else None)
+            ),
+            "parameters": {
+                key: value
+                for key, value in action.items()
+                if key not in {"type", "train_id", "station_id", "section_id"}
+            },
+            "operational_rationale": (
+                recommended.get("description", "") if recommended else "No action recommended."
+            ),
             "evidence_class": "CALCULATED",
         },
         "F_expected_outcome": {
@@ -482,10 +671,28 @@ def build_explanation(
             "content": q8,
             "evidence_class": "PREDICTED",
             "metrics": rec_outcome,
+            "conflict_reduction": conflict_reduction,
+            "throughput_impact": (
+                f"{rec_outcome.get('throughput_trains_per_hour', 'n/a')} tph "
+                f"(no intervention {base_outcome.get('throughput_trains_per_hour', 'n/a')} tph)"
+                if recommended
+                else "not applicable"
+            ),
         },
         "G_alternative_actions": {
             "title": "G. Alternative Actions Evaluated",
             "alternatives_count": len(alternatives),
+            "feasible_alternatives_count": sum(
+                1 for alt in alternatives if alt.get("eligible")
+            ),
+            "alternatives_summary": [
+                {
+                    "label": alt.get("label"),
+                    "outcome_delay_min": (alt.get("expected_outcome") or {}).get("total_delay_min"),
+                    "status": "ELIGIBLE" if alt.get("eligible") else "REJECTED",
+                }
+                for alt in alternatives[:5]
+            ],
             "alternatives_list": [
                 {
                     "label": alt.get("label"),
@@ -504,22 +711,28 @@ def build_explanation(
         },
         "I_trade_offs": {
             "title": "I. Operational Trade-Offs",
-            "gained": trade_offs_data["gained"],
-            "sacrificed": trade_offs_data["sacrificed"],
+            "gained": gained,
+            "sacrificed": sacrificed,
         },
         "J_uncertainty": {
             "title": "J. Uncertainty & Limitations",
             "content": q9,
             "confidence_available": False,
-            "uncertainty_range_min": 4.0,
+            "quantified": False,
+            "uncertainty_range_min": None,
+            "note": (
+                "No quantified uncertainty range or confidence percentage is "
+                "produced. Outcomes are deterministic cloned-simulation estimates."
+            ),
             "data_quality_caveat": "All data synthetic testbed data; simulation estimates do not guarantee field interlocking.",
         },
         "K_validity": {
             "title": "K. Recommendation Validity & Expiry",
             "state_version": state.get("version"),
-            "valid_until_sim_time": format_minutes(now + 15),
+            "valid_until_sim_time": format_minutes(now + VALIDITY_WINDOW_MIN),
+            "validity_window_min": VALIDITY_WINDOW_MIN,
             "revalidation_triggers": [
-                "Simulation clock advances past 15 min",
+                f"Simulation clock advances past {VALIDITY_WINDOW_MIN} min",
                 "New emergency caution order (TSR) issued",
                 "Unexpected train breakdown or manual signal override",
             ],

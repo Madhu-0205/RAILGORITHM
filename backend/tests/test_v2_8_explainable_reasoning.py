@@ -29,13 +29,22 @@ def test_structured_reasoning_ten_elements():
         assert key in sr, f"Missing {key} in structured_reasoning"
         assert sr[key] is not None
 
-    # Verify constraints considered
+    # Constraint evidence must be exactly what the independent validator ran
+    # for the recommended action. Previously this section invented HC-001..HC-006
+    # as unconditionally verified; that was not evidence.
+    executed_checks = payload["recommended"]["validation_checks"]
     constraints = sr["5_railway_constraints_considered"]
     assert isinstance(constraints, list)
-    constraint_ids = [c["constraint_id"] for c in constraints]
-    assert "HC-001" in constraint_ids
-    assert "HC-002" in constraint_ids
-    assert "HC-003" in constraint_ids
+    assert constraints, "an eligible recommendation must report executed checks"
+    assert [c["constraint_id"] for c in constraints] == [
+        check["id"] for check in executed_checks
+    ]
+    for constraint in constraints:
+        assert constraint["constraint_id"]
+        assert constraint["name"]
+        assert constraint["status"] in {"PASSED", "WARNING", "FAILED"}
+        # No unconditional "VERIFIED"/"SATISFIED" claim is allowed here.
+        assert constraint["status"] not in {"VERIFIED", "SATISFIED"}
 
     # Verify alternative options list
     alts = sr["6_alternative_options_evaluated"]

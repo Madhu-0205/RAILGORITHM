@@ -97,12 +97,28 @@ def init_db() -> None:
                 """
             )
         )
+        # Decision identity, action and rationale are immutable. Only the
+        # measured outcome columns may be annotated later, because outcome
+        # evaluation happens after the decision is recorded. Any attempt to
+        # rewrite the decision itself still aborts.
+        conn.execute(text("DROP TRIGGER IF EXISTS decisions_no_update"))
         conn.execute(
             text(
                 """
-                CREATE TRIGGER IF NOT EXISTS decisions_no_update
-                BEFORE UPDATE ON decisions
-                BEGIN SELECT RAISE(ABORT, 'decisions is append-only'); END;
+                CREATE TRIGGER decisions_no_update
+                BEFORE UPDATE OF
+                    id, recommendation_id, simulation_id, action, rationale,
+                    modifications, decided_by, decided_role, decided_at, applied,
+                    simulation_result, original_recommendation, validation,
+                    model_version, optimizer_version, feedback_category,
+                    structured_rationale_tag, predicted_outcome, data_quality
+                ON decisions
+                BEGIN
+                    SELECT RAISE(
+                        ABORT,
+                        'decisions is append-only except measured outcome fields'
+                    );
+                END;
                 """
             )
         )

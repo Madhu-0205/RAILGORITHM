@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..deps import get_current_user
+from ..deps import get_current_user, require_admin, require_roles
 from ..models import Decision, Simulation, User
 from ..schemas import DecisionRequest
 from ..services.decision_service import (
@@ -28,8 +28,10 @@ router = APIRouter(prefix="/recommendations", tags=["recommendations"])
 def review_analytics(
     simulation_id: str | None = None,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_roles("SECTION_CONTROLLER", "SECTION_MASTER")),
 ) -> dict:
+    # Cross-simulation review analytics are controller-level evidence, not a
+    # station-scoped view. Station Masters therefore do not receive it.
     return get_decision_review_analytics(db, simulation_id=simulation_id)
 
 
@@ -37,7 +39,7 @@ def review_analytics(
 def review_dataset(
     simulation_id: str | None = None,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_roles("SECTION_CONTROLLER", "SECTION_MASTER")),
 ) -> list[dict]:
     return export_decision_dataset(db, simulation_id=simulation_id)
 
@@ -99,9 +101,13 @@ def decide(
 def evaluate_decision(
     decision_id: str,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(
+        require_roles("STATION_MASTER", "SECTION_CONTROLLER", "SECTION_MASTER")
+    ),
 ) -> dict:
-    return evaluate_decision_outcome(db, decision_id)
+    # Station Masters may evaluate their own in-scope decisions; the service
+    # enforces jurisdiction from the recommendation's affected stations.
+    return evaluate_decision_outcome(db, decision_id, user=user)
 
 
 @router.post("/models/offline-evaluation")
@@ -109,6 +115,6 @@ def offline_evaluation(
     candidate_name: str = "railgorithm-ppo-v2.9",
     candidate_version: str = "v2.9-candidate",
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ) -> dict:
     return evaluate_offline_model_candidates(db, candidate_name, candidate_version)

@@ -38,7 +38,8 @@ def _authorize_scope(user: User, affected: list[str]) -> None:
         user_stations = set(user.get_stations())
         if not user_stations:
             raise ServiceError("Station Master has no assigned station scope.", 403)
-        if affected and not set(affected).issubset(user_stations):
+        # An empty affected-station list is not permission to act on anything.
+        if not affected or not set(affected).issubset(user_stations):
             raise ServiceError(
                 f"This recommendation affects stations {affected} outside your assigned station scope ({list(user_stations)}). "
                 "Only the Section Controller can decide it.",
@@ -48,7 +49,7 @@ def _authorize_scope(user: User, affected: list[str]) -> None:
     if user.is_section_controller():
         if user.control_area not in {None, "CORRIDOR"}:
             user_stations = set(user.get_stations())
-            if affected and not (set(affected) & user_stations):
+            if not affected or not (set(affected) & user_stations):
                 raise ServiceError(
                     f"This recommendation affects stations {affected} outside your assigned control territory ({user.control_area}).",
                     403,
@@ -303,6 +304,8 @@ def submit_decision(
             "conflicts_after": len(conflicts_after),
             "simulation_minutes": simulation_result.get("horizon_minutes"),
             "simulation_time": simulation_result.get("simulation_time"),
+            "evaluation_basis": "APPLIED_ACTION_HORIZON",
+            "attribution": "OBSERVED_AFTER_APPLIED_ACTION",
         }
         pred_delay = (predicted_outcome or {}).get("total_delay_min")
         pred_conflicts = (predicted_outcome or {}).get("conflicts_after")
@@ -317,8 +320,12 @@ def submit_decision(
                 if (actual_outcome.get("conflicts_after") is not None and pred_conflicts is not None)
                 else None
             ),
+            # Without a recorded predicted conflict count, success cannot be
+            # asserted in either direction.
             "resolution_success": (
-                actual_outcome["conflicts_after"] <= (pred_conflicts if pred_conflicts is not None else 0)
+                actual_outcome["conflicts_after"] <= pred_conflicts
+                if pred_conflicts is not None
+                else None
             ),
         }
 
@@ -453,8 +460,10 @@ def get_decision_review_analytics(db: Session, simulation_id: str | None = None)
             "modification_patterns": {"total_modified": 0, "average_hold_adjustment_min": 0.0},
             "outcome_accuracy": {
                 "evaluated_count": 0,
-                "mean_delay_error_min": 0.0,
-                "resolution_success_rate_pct": 0.0,
+                "delay_error_samples": 0,
+                "mean_absolute_delay_error_min": None,
+                "resolution_samples": 0,
+                "resolution_success_rate_pct": None,
             },
         }
 
@@ -465,8 +474,8 @@ def get_decision_review_analytics(db: Session, simulation_id: str | None = None)
     hold_adjustments: list[int] = []
 
     evaluated_count = 0
-    total_delay_err = 0.0
-    successful_resolutions = 0
+    delay_errors: list[float] = []
+    resolution_outcomes: list[bool] = []
 
     for d in decisions:
         by_action[d.action] = by_action.get(d.action, 0) + 1
@@ -483,10 +492,12 @@ def get_decision_review_analytics(db: Session, simulation_id: str | None = None)
 
         if d.prediction_error:
             evaluated_count += 1
-            if d.prediction_error.get("delay_error_min") is not None:
-                total_delay_err += abs(d.prediction_error["delay_error_min"])
-            if d.prediction_error.get("resolution_success"):
-                successful_resolutions += 1
+            delay_error = d.prediction_error.get("delay_error_min")
+            if delay_error is not None:
+                delay_errors.append(abs(delay_error))
+            resolution = d.prediction_error.get("resolution_success")
+            if resolution is not None:
+                resolution_outcomes.append(bool(resolution))
 
     return {
         "total_decisions": total,
@@ -500,20 +511,50 @@ def get_decision_review_analytics(db: Session, simulation_id: str | None = None)
         },
         "outcome_accuracy": {
             "evaluated_count": evaluated_count,
-            "mean_delay_error_min": round(total_delay_err / max(1, evaluated_count), 1),
-            "resolution_success_rate_pct": round((successful_resolutions / max(1, evaluated_count)) * 100, 1) if evaluated_count else 0.0,
+            # Denominators use only decisions where the quantity was actually
+            # measured. Missing values no longer dilute the reported mean rate.
+            "delay_error_samples": len(delay_errors),
+            "mean_absolute_delay_error_min": (
+                round(sum(delay_errors) / len(delay_errors), 1) if delay_errors else None
+            ),
+            "resolution_samples": len(resolution_outcomes),
+            "resolution_success_rate_pct": (
+                round(
+                    sum(1 for outcome in resolution_outcomes if outcome)
+                    / len(resolution_outcomes)
+                    * 100,
+                    1,
+                )
+                if resolution_outcomes
+                else None
+            ),
         },
     }
 
 
-def evaluate_decision_outcome(db: Session, decision_id: str) -> dict:
-    """Evaluate actual vs predicted outcomes for a recorded controller decision."""
+def evaluate_decision_outcome(
+    db: Session, decision_id: str, *, user: User | None = None
+) -> dict:
+    """Evaluate observed state against the AI prediction for a decision.
+
+    The observation is taken from the simulation's *latest* state, which may be
+    later than the decision horizon. That is stated explicitly rather than
+    presented as a horizon-aligned measurement.
+    """
     decision = db.get(Decision, decision_id)
     if not decision:
         raise ServiceError("Decision not found", 404)
     simulation = db.get(Simulation, decision.simulation_id)
     if not simulation:
         raise ServiceError("Simulation not found", 404)
+    if user is not None:
+        recommendation = db.get(Recommendation, decision.recommendation_id)
+        affected = (
+            (recommendation.payload or {}).get("affected_stations", [])
+            if recommendation
+            else []
+        )
+        _authorize_scope(user, affected)
 
     cur_metrics = state_metrics(simulation.state)
     cur_conflicts = [c for c in detect_conflicts(simulation.state, 45) if c["type"] != "DELAY_RISK"]
@@ -524,6 +565,13 @@ def evaluate_decision_outcome(db: Session, decision_id: str) -> dict:
         "conflicts_after": len(cur_conflicts),
         "simulation_time": format_minutes(simulation.state["sim_time_min"]),
         "state_version": simulation.state_version,
+        "evaluation_basis": "LATEST_SIMULATION_STATE",
+        "decision_applied": bool(decision.applied),
+        "attribution": (
+            "OBSERVED_AFTER_APPLIED_ACTION"
+            if decision.applied
+            else "OBSERVED_STATE_EVOLUTION_NOT_ATTRIBUTABLE_TO_RECOMMENDATION"
+        ),
     }
     pred = decision.predicted_outcome or {}
     pred_delay = pred.get("total_delay_min")
@@ -541,7 +589,13 @@ def evaluate_decision_outcome(db: Session, decision_id: str) -> dict:
             else None
         ),
         "resolution_success": (
-            decision.actual_outcome["conflicts_after"] <= (pred_conflicts if pred_conflicts is not None else 0)
+            decision.actual_outcome["conflicts_after"] <= pred_conflicts
+            if pred_conflicts is not None
+            else None
+        ),
+        "horizon_note": (
+            "Observed at the latest simulation state; not sampled exactly at the "
+            "prediction horizon."
         ),
     }
 
@@ -597,42 +651,170 @@ def export_decision_dataset(db: Session, simulation_id: str | None = None) -> li
     return rows
 
 
+MINIMUM_HISTORY_SAMPLE = 10
+ALIGNMENT_THRESHOLD_PCT = 70.0
+OPTIMALITY_GAP_THRESHOLD_PCT = 5.0
+
+
 def evaluate_offline_model_candidates(
     db: Session,
     candidate_model_name: str,
     candidate_model_version: str,
 ) -> dict:
-    """Benchmark candidate model against recorded human decisions and baseline scenarios."""
-    stmt = select(Decision)
-    decisions = list(db.execute(stmt).scalars().all())
-    total_evaluated = len(decisions)
-    if total_evaluated == 0:
-        return {
-            "candidate_model": f"{candidate_model_name}:{candidate_model_version}",
-            "decisions_evaluated": 0,
-            "policy_alignment_pct": 0.0,
-            "safety_violations": 0,
-            "optimality_gap_pct": 0.0,
-            "status": "INSUFFICIENT_DATA",
-            "deployment_gate": "HOLD",
-            "rationale": "No recorded controller decisions available for offline benchmarking.",
-        }
+    """Aggregate recorded human-decision history for offline model governance.
 
-    agreed = sum(1 for d in decisions if d.action == "APPROVE")
-    alignment_pct = round((agreed / total_evaluated) * 100, 1)
-    safety_violations = 0  # In RAILGORITHM validator enforces 0 hard constraint violations
+    Important limitation: this endpoint has no per-decision predictions from the
+    named candidate model, so it cannot benchmark that model. It reports only
+    what is actually measurable from stored decisions (approval share, recorded
+    validation outcomes, stored solver gaps and prediction errors) and keeps the
+    deployment gate on HOLD until a real candidate evaluation is supplied.
+    Nothing here is fabricated as a zero gap or zero violation.
+    """
+    decisions = list(db.execute(select(Decision)).scalars().all())
+    total = len(decisions)
+    candidate_label = f"{candidate_model_name}:{candidate_model_version}"
 
-    gate = "APPROVED_FOR_STAGING" if alignment_pct >= 70.0 and safety_violations == 0 else "REQUIRES_REFINEMENT"
-    return {
-        "candidate_model": f"{candidate_model_name}:{candidate_model_version}",
-        "decisions_evaluated": total_evaluated,
+    applied = [decision for decision in decisions if decision.applied]
+    approvals = sum(1 for decision in decisions if decision.action == "APPROVE")
+    alignment_pct = round((approvals / total) * 100, 1) if total else None
+
+    safety_violations = 0
+    applied_without_recorded_validation = 0
+    for decision in applied:
+        status = (decision.validation or {}).get("status")
+        if status in {INVALID, INCOMPLETE_DATA}:
+            safety_violations += 1
+        elif not status:
+            applied_without_recorded_validation += 1
+
+    optimality_gaps: list[float] = []
+    for decision in decisions:
+        recommendation = decision.original_recommendation or {}
+        optimizer = recommendation.get("optimizer") or {}
+        gap = optimizer.get("optimality_gap_pct")
+        if isinstance(gap, (int, float)):
+            optimality_gaps.append(float(gap))
+            continue
+        provenance_solver = ((recommendation.get("provenance") or {}).get("solver") or {})
+        objective = provenance_solver.get("objective_value")
+        bound = provenance_solver.get("objective_bound")
+        if isinstance(objective, (int, float)) and isinstance(bound, (int, float)):
+            optimality_gaps.append(
+                round(abs(objective - bound) / max(1.0, objective) * 100.0, 2)
+            )
+    mean_gap = (
+        round(sum(optimality_gaps) / len(optimality_gaps), 2)
+        if optimality_gaps
+        else None
+    )
+
+    delay_errors = [
+        abs(decision.prediction_error["delay_error_min"])
+        for decision in decisions
+        if decision.prediction_error
+        and decision.prediction_error.get("delay_error_min") is not None
+    ]
+    resolution_outcomes = [
+        bool(decision.prediction_error["resolution_success"])
+        for decision in decisions
+        if decision.prediction_error
+        and decision.prediction_error.get("resolution_success") is not None
+    ]
+
+    base = {
+        "candidate_model": candidate_label,
+        "evaluation_basis": "HUMAN_DECISION_HISTORY_AGGREGATE",
+        "candidate_model_evaluated": False,
+        "candidate_model_evaluation_note": (
+            "No per-decision predictions were supplied for the named candidate "
+            "model, so this report aggregates recorded decision history. It does "
+            "not benchmark that model and cannot approve it for staging."
+        ),
+        "decisions_considered": total,
+        "decisions_evaluated": total,
+        "applied_decisions": len(applied),
+        "approvals": approvals,
         "policy_alignment_pct": alignment_pct,
+        "alignment_definition": "APPROVE decisions / recorded decisions",
         "safety_violations": safety_violations,
-        "optimality_gap_pct": 0.0,
-        "status": "BENCHMARKED",
-        "deployment_gate": gate,
+        "safety_violation_definition": (
+            "Applied decisions whose recorded independent-validation status was "
+            "INVALID or INCOMPLETE_DATA. This is not a fresh re-validation."
+        ),
+        "applied_without_recorded_validation": applied_without_recorded_validation,
+        "optimality_gap_pct": mean_gap,
+        "optimality_gap_samples": len(optimality_gaps),
+        "prediction_accuracy": {
+            "delay_error_samples": len(delay_errors),
+            "mean_absolute_delay_error_min": (
+                round(sum(delay_errors) / len(delay_errors), 1) if delay_errors else None
+            ),
+            "resolution_samples": len(resolution_outcomes),
+            "resolution_success_rate_pct": (
+                round(
+                    sum(1 for outcome in resolution_outcomes if outcome)
+                    / len(resolution_outcomes)
+                    * 100,
+                    1,
+                )
+                if resolution_outcomes
+                else None
+            ),
+        },
+        "thresholds": {
+            "minimum_history_sample": MINIMUM_HISTORY_SAMPLE,
+            "alignment_pct": ALIGNMENT_THRESHOLD_PCT,
+            "optimality_gap_pct": OPTIMALITY_GAP_THRESHOLD_PCT,
+        },
+    }
+
+    if total < MINIMUM_HISTORY_SAMPLE:
+        return {
+            **base,
+            "status": "INSUFFICIENT_DATA",
+            "deployment_gate": "INSUFFICIENT_DATA",
+            "rationale": (
+                f"Only {total} recorded decision(s); at least {MINIMUM_HISTORY_SAMPLE} "
+                "are required before history-based metrics are informative."
+            ),
+        }
+    if safety_violations > 0:
+        return {
+            **base,
+            "status": "UNSAFE_HISTORY",
+            "deployment_gate": "REJECTED_UNSAFE",
+            "rationale": (
+                f"{safety_violations} applied decision(s) recorded an invalid or "
+                "incomplete validation status."
+            ),
+        }
+    if mean_gap is not None and mean_gap > OPTIMALITY_GAP_THRESHOLD_PCT:
+        return {
+            **base,
+            "status": "OPTIMALITY_GAP_EXCEEDED",
+            "deployment_gate": "REQUIRES_REFINEMENT",
+            "rationale": (
+                f"Mean stored solver optimality gap {mean_gap}% exceeds the "
+                f"{OPTIMALITY_GAP_THRESHOLD_PCT}% threshold."
+            ),
+        }
+    if alignment_pct is not None and alignment_pct < ALIGNMENT_THRESHOLD_PCT:
+        return {
+            **base,
+            "status": "LOW_ALIGNMENT",
+            "deployment_gate": "REQUIRES_REFINEMENT",
+            "rationale": (
+                f"Human approval share {alignment_pct}% is below the "
+                f"{ALIGNMENT_THRESHOLD_PCT}% alignment threshold."
+            ),
+        }
+    return {
+        **base,
+        "status": "HISTORY_AGGREGATE_ONLY",
+        "deployment_gate": "HOLD_PENDING_CANDIDATE_EVALUATION",
         "rationale": (
-            f"Candidate achieved {alignment_pct}% policy alignment with historical human decisions "
-            f"and 0 safety constraint violations."
+            "History metrics meet the configured thresholds, but the named "
+            "candidate model was not evaluated. Supply candidate predictions or "
+            "run the paired evaluator before any staged deployment."
         ),
     }
