@@ -138,7 +138,7 @@
 
 | Check | Result |
 |---|---|
-| Backend `pytest` | **367 passed** (1 third-party deprecation warning), run twice |
+| Backend `pytest` | **371 passed** (1 third-party deprecation warning), run twice |
 | Frontend `vitest` | **84 passed** across 20 files (unchanged by this work) |
 | `tsc --noEmit` | **0 errors** (unchanged by this work) |
 | `npm run build` | **Success** (unchanged by this work) |
@@ -183,3 +183,32 @@
   alongside the strict metric, including per scenario. Promotion still uses
   paired regret, which is unaffected by tie handling.
 - **Regression Test:** `test_summarise_rows_reports_score_tied_top1_separately`.
+
+### Defect 11: A Lower Mean Regret Was Accepted Without Statistical Evidence
+
+- **Description:** `improvement_demonstrated` was set whenever the candidate's
+  paired mean regret was lower than the reference, with no measure of
+  uncertainty. The 2.0.0 gain was 0.258 points against a per-state standard
+  deviation of 39.46; its 95% paired bootstrap interval is −8.618 to +7.753, so
+  the "improvement" is indistinguishable from noise.
+- **Protection:** `_paired_bootstrap_ci` resamples the paired per-state regret
+  differences (5,000 draws, fixed seed) and promotion now requires the upper
+  bound to be below zero. The interval is written into every paired evaluation.
+- **Regression Tests:**
+  - `test_paired_bootstrap_ci_reports_direction_and_handles_empty`
+  - `test_promotion_requires_credible_interval_not_just_lower_mean`
+
+### Defect 12: Promotion Did Not Compare Against the Deterministic Ceiling
+
+- **Description:** Candidates were compared only with the baseline checkpoint,
+  never with the pipeline's deterministic score-minimising recommendation. On
+  the paired states that selection has zero regret by construction, and both
+  checkpoints are about 5.8% above it in mean score. A candidate could therefore
+  look acceptable while offering no headroom over the actual recommendation path.
+- **Protection:** `evaluate()` now records `deterministic_selection` (mean score,
+  delay, residual, zero regret), and `_assess_promotion` rejects a candidate whose
+  mean score is more than 5% above that ceiling. `evaluate_ppo.py` produces the
+  paired report for an existing artifact without retraining.
+- **Regression Tests:**
+  - `test_promotion_rejects_candidate_above_deterministic_ceiling`
+  - `test_promotion_rejects_material_delay_regression`

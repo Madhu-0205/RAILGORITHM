@@ -1,0 +1,430 @@
+{
+  "label": "candidate",
+  "protocol": "Independent rollout: this policy drives its own trajectory, so future states can differ between policies.",
+  "decisions": 89,
+  "skipped": 7,
+  "scenarios": [
+    "cascading_delay",
+    "disruption_recovery",
+    "double_line_overtaking",
+    "junction_congestion",
+    "maintenance_window",
+    "time_varying_demand"
+  ],
+  "seeds": [
+    5000,
+    5001,
+    5002,
+    5003
+  ],
+  "policy_top1_matches_measured_best_pct": 61.8,
+  "policy_top1_score_tied_pct": 61.8,
+  "mean_regret_vs_best": 15.258,
+  "median_regret_vs_best": 0.0,
+  "baseline_mean_regret_vs_best": 16.966,
+  "cpsat_mean_regret_vs_best": 15.571,
+  "mean_policy_score": 293.461,
+  "mean_baseline_score": 295.169,
+  "mean_cpsat_score": 213.844,
+  "mean_policy_total_delay_min": 123.0,
+  "mean_policy_residual_conflicts": 1.39,
+  "mean_reward": -0.0071,
+  "mean_eligible_candidates": 8.47,
+  "inference_time_ms_mean": 0.4721,
+  "inference_time_ms_p95": 1.251,
+  "violation_attempts": 0,
+  "candidate_filter_rejections": 8,
+  "per_scenario": {
+    "cascading_delay": {
+      "decisions": 16,
+      "top1_pct": 50.0,
+      "top1_score_tied_pct": 50.0
+    },
+    "disruption_recovery": {
+      "decisions": 9,
+      "top1_pct": 88.89,
+      "top1_score_tied_pct": 88.89
+    },
+    "double_line_overtaking": {
+      "decisions": 16,
+      "top1_pct": 93.75,
+      "top1_score_tied_pct": 93.75
+    },
+    "junction_congestion": {
+      "decisions": 16,
+      "top1_pct": 18.75,
+      "top1_score_tied_pct": 18.75
+    },
+    "maintenance_window": {
+      "decisions": 16,
+      "top1_pct": 100.0,
+      "top1_score_tied_pct": 100.0
+    },
+    "time_varying_demand": {
+      "decisions": 16,
+      "top1_pct": 31.25,
+      "top1_score_tied_pct": 31.25
+    }
+  },
+  "measurement_note": "All evaluation values are measured on synthetic cloned simulations. Scores are weighted delay plus residual-conflict penalty; lower is better. Regret is the chosen score minus the best measured eligible score at the same state. The strict top-1 metric requires the exact candidate id; policy_top1_score_tied_pct counts any candidate whose measured score ties the best, which is the fairer comparison when actions are operationally equivalent. Violation attempts are actions the policy selected that failed the independent validator; candidates are filtered before ranking, so this should be zero. Mean score fields are descriptive and the CP-SAT mean covers only states where a CP-SAT candidate existed; compare regret instead.",
+  "independent": {
+    "label": "candidate",
+    "protocol": "Independent rollout: this policy drives its own trajectory, so future states can differ between policies.",
+    "decisions": 89,
+    "skipped": 7,
+    "scenarios": [
+      "cascading_delay",
+      "disruption_recovery",
+      "double_line_overtaking",
+      "junction_congestion",
+      "maintenance_window",
+      "time_varying_demand"
+    ],
+    "seeds": [
+      5000,
+      5001,
+      5002,
+      5003
+    ],
+    "policy_top1_matches_measured_best_pct": 61.8,
+    "policy_top1_score_tied_pct": 61.8,
+    "mean_regret_vs_best": 15.258,
+    "median_regret_vs_best": 0.0,
+    "baseline_mean_regret_vs_best": 16.966,
+    "cpsat_mean_regret_vs_best": 15.571,
+    "mean_policy_score": 293.461,
+    "mean_baseline_score": 295.169,
+    "mean_cpsat_score": 213.844,
+    "mean_policy_total_delay_min": 123.0,
+    "mean_policy_residual_conflicts": 1.39,
+    "mean_reward": -0.0071,
+    "mean_eligible_candidates": 8.47,
+    "inference_time_ms_mean": 0.4721,
+    "inference_time_ms_p95": 1.251,
+    "violation_attempts": 0,
+    "candidate_filter_rejections": 8,
+    "per_scenario": {
+      "cascading_delay": {
+        "decisions": 16,
+        "top1_pct": 50.0,
+        "top1_score_tied_pct": 50.0
+      },
+      "disruption_recovery": {
+        "decisions": 9,
+        "top1_pct": 88.89,
+        "top1_score_tied_pct": 88.89
+      },
+      "double_line_overtaking": {
+        "decisions": 16,
+        "top1_pct": 93.75,
+        "top1_score_tied_pct": 93.75
+      },
+      "junction_congestion": {
+        "decisions": 16,
+        "top1_pct": 18.75,
+        "top1_score_tied_pct": 18.75
+      },
+      "maintenance_window": {
+        "decisions": 16,
+        "top1_pct": 100.0,
+        "top1_score_tied_pct": 100.0
+      },
+      "time_varying_demand": {
+        "decisions": 16,
+        "top1_pct": 31.25,
+        "top1_score_tied_pct": 31.25
+      }
+    },
+    "measurement_note": "All evaluation values are measured on synthetic cloned simulations. Scores are weighted delay plus residual-conflict penalty; lower is better. Regret is the chosen score minus the best measured eligible score at the same state. The strict top-1 metric requires the exact candidate id; policy_top1_score_tied_pct counts any candidate whose measured score ties the best, which is the fairer comparison when actions are operationally equivalent. Violation attempts are actions the policy selected that failed the independent validator; candidates are filtered before ranking, so this should be zero. Mean score fields are descriptive and the CP-SAT mean covers only states where a CP-SAT candidate existed; compare regret instead."
+  },
+  "reference": {
+    "label": "baseline_v1",
+    "protocol": "Independent rollout: this policy drives its own trajectory, so future states can differ between policies.",
+    "decisions": 89,
+    "skipped": 7,
+    "scenarios": [
+      "cascading_delay",
+      "disruption_recovery",
+      "double_line_overtaking",
+      "junction_congestion",
+      "maintenance_window",
+      "time_varying_demand"
+    ],
+    "seeds": [
+      5000,
+      5001,
+      5002,
+      5003
+    ],
+    "policy_top1_matches_measured_best_pct": 26.97,
+    "policy_top1_score_tied_pct": 37.08,
+    "mean_regret_vs_best": 17.191,
+    "median_regret_vs_best": 6.0,
+    "baseline_mean_regret_vs_best": 23.652,
+    "cpsat_mean_regret_vs_best": 18.919,
+    "mean_policy_score": 312.202,
+    "mean_baseline_score": 318.663,
+    "mean_cpsat_score": 197.189,
+    "mean_policy_total_delay_min": 95.06,
+    "mean_policy_residual_conflicts": 10.08,
+    "mean_reward": -0.0079,
+    "mean_eligible_candidates": 8.35,
+    "inference_time_ms_mean": 0.2595,
+    "inference_time_ms_p95": 0.3472,
+    "violation_attempts": 0,
+    "candidate_filter_rejections": 8,
+    "per_scenario": {
+      "cascading_delay": {
+        "decisions": 16,
+        "top1_pct": 75.0,
+        "top1_score_tied_pct": 75.0
+      },
+      "disruption_recovery": {
+        "decisions": 9,
+        "top1_pct": 11.11,
+        "top1_score_tied_pct": 33.33
+      },
+      "double_line_overtaking": {
+        "decisions": 16,
+        "top1_pct": 31.25,
+        "top1_score_tied_pct": 50.0
+      },
+      "junction_congestion": {
+        "decisions": 16,
+        "top1_pct": 37.5,
+        "top1_score_tied_pct": 43.75
+      },
+      "maintenance_window": {
+        "decisions": 16,
+        "top1_pct": 0.0,
+        "top1_score_tied_pct": 18.75
+      },
+      "time_varying_demand": {
+        "decisions": 16,
+        "top1_pct": 0.0,
+        "top1_score_tied_pct": 0.0
+      }
+    },
+    "measurement_note": "All evaluation values are measured on synthetic cloned simulations. Scores are weighted delay plus residual-conflict penalty; lower is better. Regret is the chosen score minus the best measured eligible score at the same state. The strict top-1 metric requires the exact candidate id; policy_top1_score_tied_pct counts any candidate whose measured score ties the best, which is the fairer comparison when actions are operationally equivalent. Violation attempts are actions the policy selected that failed the independent validator; candidates are filtered before ranking, so this should be zero. Mean score fields are descriptive and the CP-SAT mean covers only states where a CP-SAT candidate existed; compare regret instead."
+  },
+  "paired_comparison": {
+    "protocol": "same recorded states, single driver policy",
+    "driver": "baseline_v1",
+    "states_recorded": 89,
+    "skipped": 7,
+    "candidate_filter_rejections": 8,
+    "candidate": {
+      "label": "candidate",
+      "protocol": "Paired evaluation: every policy is scored on the exact same recorded decision states, produced by a single driver policy.",
+      "decisions": 89,
+      "skipped": 0,
+      "scenarios": [
+        "cascading_delay",
+        "disruption_recovery",
+        "double_line_overtaking",
+        "junction_congestion",
+        "maintenance_window",
+        "time_varying_demand"
+      ],
+      "seeds": [
+        5000,
+        5001,
+        5002,
+        5003
+      ],
+      "policy_top1_matches_measured_best_pct": 43.82,
+      "policy_top1_score_tied_pct": 43.82,
+      "mean_regret_vs_best": 16.933,
+      "median_regret_vs_best": 5.0,
+      "baseline_mean_regret_vs_best": 23.652,
+      "cpsat_mean_regret_vs_best": 18.919,
+      "mean_policy_score": 311.944,
+      "mean_baseline_score": 318.663,
+      "mean_cpsat_score": 197.189,
+      "mean_policy_total_delay_min": 109.24,
+      "mean_policy_residual_conflicts": 5.03,
+      "mean_reward": -0.0078,
+      "mean_eligible_candidates": 8.35,
+      "inference_time_ms_mean": 0.0961,
+      "inference_time_ms_p95": 0.1324,
+      "violation_attempts": 0,
+      "candidate_filter_rejections": 0,
+      "per_scenario": {
+        "cascading_delay": {
+          "decisions": 16,
+          "top1_pct": 0.0,
+          "top1_score_tied_pct": 0.0
+        },
+        "disruption_recovery": {
+          "decisions": 9,
+          "top1_pct": 88.89,
+          "top1_score_tied_pct": 88.89
+        },
+        "double_line_overtaking": {
+          "decisions": 16,
+          "top1_pct": 50.0,
+          "top1_score_tied_pct": 50.0
+        },
+        "junction_congestion": {
+          "decisions": 16,
+          "top1_pct": 12.5,
+          "top1_score_tied_pct": 12.5
+        },
+        "maintenance_window": {
+          "decisions": 16,
+          "top1_pct": 81.25,
+          "top1_score_tied_pct": 81.25
+        },
+        "time_varying_demand": {
+          "decisions": 16,
+          "top1_pct": 50.0,
+          "top1_score_tied_pct": 50.0
+        }
+      },
+      "measurement_note": "All evaluation values are measured on synthetic cloned simulations. Scores are weighted delay plus residual-conflict penalty; lower is better. Regret is the chosen score minus the best measured eligible score at the same state. The strict top-1 metric requires the exact candidate id; policy_top1_score_tied_pct counts any candidate whose measured score ties the best, which is the fairer comparison when actions are operationally equivalent. Violation attempts are actions the policy selected that failed the independent validator; candidates are filtered before ranking, so this should be zero. Mean score fields are descriptive and the CP-SAT mean covers only states where a CP-SAT candidate existed; compare regret instead."
+    },
+    "reference": {
+      "label": "baseline_v1",
+      "protocol": "Paired evaluation: every policy is scored on the exact same recorded decision states, produced by a single driver policy.",
+      "decisions": 89,
+      "skipped": 0,
+      "scenarios": [
+        "cascading_delay",
+        "disruption_recovery",
+        "double_line_overtaking",
+        "junction_congestion",
+        "maintenance_window",
+        "time_varying_demand"
+      ],
+      "seeds": [
+        5000,
+        5001,
+        5002,
+        5003
+      ],
+      "policy_top1_matches_measured_best_pct": 26.97,
+      "policy_top1_score_tied_pct": 37.08,
+      "mean_regret_vs_best": 17.191,
+      "median_regret_vs_best": 6.0,
+      "baseline_mean_regret_vs_best": 23.652,
+      "cpsat_mean_regret_vs_best": 18.919,
+      "mean_policy_score": 312.202,
+      "mean_baseline_score": 318.663,
+      "mean_cpsat_score": 197.189,
+      "mean_policy_total_delay_min": 95.06,
+      "mean_policy_residual_conflicts": 10.08,
+      "mean_reward": -0.0079,
+      "mean_eligible_candidates": 8.35,
+      "inference_time_ms_mean": 0.095,
+      "inference_time_ms_p95": 0.1223,
+      "violation_attempts": 0,
+      "candidate_filter_rejections": 0,
+      "per_scenario": {
+        "cascading_delay": {
+          "decisions": 16,
+          "top1_pct": 75.0,
+          "top1_score_tied_pct": 75.0
+        },
+        "disruption_recovery": {
+          "decisions": 9,
+          "top1_pct": 11.11,
+          "top1_score_tied_pct": 33.33
+        },
+        "double_line_overtaking": {
+          "decisions": 16,
+          "top1_pct": 31.25,
+          "top1_score_tied_pct": 50.0
+        },
+        "junction_congestion": {
+          "decisions": 16,
+          "top1_pct": 37.5,
+          "top1_score_tied_pct": 43.75
+        },
+        "maintenance_window": {
+          "decisions": 16,
+          "top1_pct": 0.0,
+          "top1_score_tied_pct": 18.75
+        },
+        "time_varying_demand": {
+          "decisions": 16,
+          "top1_pct": 0.0,
+          "top1_score_tied_pct": 0.0
+        }
+      },
+      "measurement_note": "All evaluation values are measured on synthetic cloned simulations. Scores are weighted delay plus residual-conflict penalty; lower is better. Regret is the chosen score minus the best measured eligible score at the same state. The strict top-1 metric requires the exact candidate id; policy_top1_score_tied_pct counts any candidate whose measured score ties the best, which is the fairer comparison when actions are operationally equivalent. Violation attempts are actions the policy selected that failed the independent validator; candidates are filtered before ranking, so this should be zero. Mean score fields are descriptive and the CP-SAT mean covers only states where a CP-SAT candidate existed; compare regret instead."
+    },
+    "regret_delta_vs_reference": 0.258,
+    "regret_difference_vs_reference": {
+      "definition": "candidate regret minus reference regret; negative means the candidate is better",
+      "mean": -0.258,
+      "ci95_low": -8.618,
+      "ci95_high": 7.753,
+      "samples": 5000,
+      "alpha": 0.05,
+      "seed": 20261210,
+      "credible_improvement": false
+    },
+    "deterministic_selection": {
+      "definition": "The pipeline's primary recommendation sorts eligible candidates by measured score and selects the minimum. It therefore attains zero regret on these states and is the ceiling for this objective.",
+      "mean_score": 295.011,
+      "mean_total_delay_min": 95.13,
+      "mean_residual_conflicts": 7.89,
+      "mean_regret_vs_best": 0.0
+    },
+    "top1_delta_vs_reference": 16.85,
+    "same_states": true
+  },
+  "improvement_demonstrated": false,
+  "promotion_evidence": {
+    "metric": "paired mean regret vs best (lower is better)",
+    "candidate": 16.933,
+    "reference": 17.191,
+    "regret_difference_ci95": [
+      -8.618,
+      7.753
+    ],
+    "credible_improvement": false,
+    "improvement_demonstrated": false,
+    "note": "A candidate may only replace the deployed checkpoint when the paired regret difference is negative and its 95% bootstrap confidence interval excludes zero. The deterministic selection already attains zero regret under this objective and is reported as the ceiling."
+  },
+  "held_out_scenarios": [
+    "double_line_overtaking",
+    "junction_congestion",
+    "maintenance_window",
+    "cascading_delay",
+    "disruption_recovery",
+    "time_varying_demand"
+  ],
+  "train_scenarios": [
+    "normal_traffic",
+    "evening_peak",
+    "single_line_meet",
+    "delayed_express",
+    "block_closure",
+    "platform_outage",
+    "priority_train"
+  ],
+  "leakage_check": {
+    "train_and_eval_disjoint": true,
+    "note": "Held-out scenarios are never used for training or reward shaping. Different seeds alone would measure stability, not generalisation."
+  },
+  "promotion_assessment": {
+    "baseline_checkpoint_replaced": false,
+    "recommended": false,
+    "reasons": [
+      "Paired regret improvement is not statistically credible at 95% (candidate-minus-reference difference CI -8.618 to 7.753 includes zero).",
+      "Mean measured delay rose from 95.06 to 109.24 minutes (more than the 5% materiality threshold).",
+      "Candidate mean score 311.944 is more than 5% above the pipeline's deterministic selection 295.011."
+    ],
+    "thresholds": {
+      "paired_regret": "strictly lower than reference, with a 95% bootstrap confidence interval that excludes zero",
+      "mean_delay": "no more than 5% above reference",
+      "mean_score_vs_deterministic_selection": "no more than 5% above the pipeline's deterministic selection",
+      "mean_inference_ms": "no more than 3x reference"
+    }
+  },
+  "artifact": "backend/ml/artifacts/v2_candidate_feedfix",
+  "candidate_model_version": "ppo-candidate-ranker-2.0.0",
+  "reference_model_version": "ppo-candidate-ranker-1.0.0",
+  "reference_artifact": "/Users/madhu/RAILGORITHM/backend/ml/artifacts"
+}

@@ -235,6 +235,44 @@ def _discounted_returns(transitions: list[Transition], gamma: float) -> None:
         transition.advantage = float(advantage)
 
 
+def _paired_bootstrap_ci(
+    differences: list[float] | np.ndarray,
+    *,
+    samples: int = 5000,
+    alpha: float = 0.05,
+    seed: int = 20261210,
+) -> dict:
+    """Bootstrap a paired mean difference and report a percentile interval.
+
+    ``differences`` must be paired per decision state (one value per state), not
+    two independent samples. The interval is percentile-based; a result is only
+    treated as credible when the interval excludes zero in the predicted
+    direction. No normal approximation is assumed.
+    """
+    values = np.asarray(differences, dtype=float)
+    if values.size == 0:
+        return {
+            "mean": None,
+            "ci95_low": None,
+            "ci95_high": None,
+            "samples": samples,
+            "alpha": alpha,
+            "seed": seed,
+        }
+    rng = np.random.default_rng(seed)
+    draws = np.empty(samples)
+    for index in range(samples):
+        draws[index] = values[rng.integers(0, values.size, values.size)].mean()
+    return {
+        "mean": round(float(values.mean()), 3),
+        "ci95_low": round(float(np.quantile(draws, alpha / 2)), 3),
+        "ci95_high": round(float(np.quantile(draws, 1 - alpha / 2)), 3),
+        "samples": samples,
+        "alpha": alpha,
+        "seed": seed,
+    }
+
+
 def _padded_batch(batch: list[Transition]):
     size = len(batch)
     max_candidates = max(len(item.candidate_matrix) for item in batch)
@@ -330,6 +368,7 @@ def _summarise_rows(
     violation_attempts: int,
     rejected_candidates: int,
     protocol_note: str,
+    include_regret_deltas: bool = False,
 ) -> dict:
     if not rows:
         return {
@@ -353,7 +392,7 @@ def _summarise_rows(
     cpsat_regrets = np.asarray(
         [row["cpsat_score"] - row["best_score"] for row in cpsat_rows]
     )
-    return {
+    summary = {
         "label": label,
         "protocol": protocol_note,
         "decisions": len(rows),
@@ -440,6 +479,11 @@ def _summarise_rows(
             "only states where a CP-SAT candidate existed; compare regret instead."
         ),
     }
+    if include_regret_deltas:
+        summary["regret_deltas_vs_best"] = [
+            round(float(value), 3) for value in (policy_scores - best_scores)
+        ]
+    return summary
 
 
 def _evaluate_model(
@@ -696,6 +740,7 @@ def _score_records(
             "Paired evaluation: every policy is scored on the exact same recorded "
             "decision states, produced by a single driver policy."
         ),
+        include_regret_deltas=True,
     )
 
 
@@ -756,12 +801,64 @@ def evaluate(
         )
         candidate_regret = candidate_paired.get("mean_regret_vs_best")
         reference_regret = reference_paired.get("mean_regret_vs_best")
+        candidate_deltas = candidate_paired.pop("regret_deltas_vs_best", [])
+        reference_deltas = reference_paired.pop("regret_deltas_vs_best", [])
         paired_ok = (
             candidate_paired.get("decisions", 0) > 0
             and reference_paired.get("decisions", 0) > 0
             and candidate_regret is not None
             and reference_regret is not None
         )
+        paired_differences = (
+            [
+                float(candidate) - float(reference)
+                for candidate, reference in zip(candidate_deltas, reference_deltas)
+            ]
+            if paired_ok and len(candidate_deltas) == len(reference_deltas)
+            else []
+        )
+        regret_difference = _paired_bootstrap_ci(paired_differences)
+        credible_improvement = bool(
+            paired_ok
+            and regret_difference["ci95_high"] is not None
+            and regret_difference["ci95_high"] < 0
+        )
+        deterministic_items = [
+            min(record["candidates"], key=lambda item: item["score"])
+            for record in records
+        ]
+        deterministic_selection = {
+            "definition": (
+                "The pipeline's primary recommendation sorts eligible candidates "
+                "by measured score and selects the minimum. It therefore attains "
+                "zero regret on these states and is the ceiling for this objective."
+            ),
+            "mean_score": (
+                round(float(np.mean([item["score"] for item in deterministic_items])), 3)
+                if deterministic_items
+                else None
+            ),
+            "mean_total_delay_min": (
+                round(
+                    float(
+                        np.mean(
+                            [item["total_delay_min"] for item in deterministic_items]
+                        )
+                    ),
+                    2,
+                )
+                if deterministic_items
+                else None
+            ),
+            "mean_residual_conflicts": (
+                round(
+                    float(np.mean([item["residual"] for item in deterministic_items])), 2
+                )
+                if deterministic_items
+                else None
+            ),
+            "mean_regret_vs_best": 0.0,
+        }
         evaluation["paired_comparison"] = {
             "protocol": "same recorded states, single driver policy",
             "driver": reference_label,
@@ -775,6 +872,15 @@ def evaluate(
                 if paired_ok
                 else None
             ),
+            "regret_difference_vs_reference": {
+                "definition": (
+                    "candidate regret minus reference regret; negative means the "
+                    "candidate is better"
+                ),
+                **regret_difference,
+                "credible_improvement": credible_improvement,
+            },
+            "deterministic_selection": deterministic_selection,
             "top1_delta_vs_reference": (
                 round(
                     candidate_paired["policy_top1_matches_measured_best_pct"]
@@ -786,18 +892,25 @@ def evaluate(
             ),
             "same_states": True,
         }
-        # Promotion evidence uses the paired protocol only.
-        evaluation["improvement_demonstrated"] = bool(
-            paired_ok and candidate_regret < reference_regret
-        )
+        # Promotion evidence uses the paired protocol only. A lower mean alone is
+        # not enough: the bootstrap interval must exclude zero.
+        evaluation["improvement_demonstrated"] = credible_improvement
         evaluation["promotion_evidence"] = {
             "metric": "paired mean regret vs best (lower is better)",
             "candidate": candidate_regret,
             "reference": reference_regret,
-            "improvement_demonstrated": evaluation["improvement_demonstrated"],
+            "regret_difference_ci95": [
+                regret_difference["ci95_low"],
+                regret_difference["ci95_high"],
+            ],
+            "credible_improvement": credible_improvement,
+            "improvement_demonstrated": credible_improvement,
             "note": (
-                "A candidate may only replace the deployed checkpoint when paired "
-                "regret on identical held-out states is strictly lower."
+                "A candidate may only replace the deployed checkpoint when the "
+                "paired regret difference is negative and its 95% bootstrap "
+                "confidence interval excludes zero. The deterministic selection "
+                "already attains zero regret under this objective and is reported "
+                "as the ceiling."
             ),
         }
     evaluation["held_out_scenarios"] = list(scenarios or EVAL_SCENARIOS)
@@ -812,6 +925,85 @@ def evaluate(
         ),
     }
     return evaluation
+
+
+def _assess_promotion(evaluation: dict) -> dict:
+    """Engineering promotion gate; never overwrites an artifact automatically."""
+    paired = evaluation.get("paired_comparison") or {}
+    candidate = paired.get("candidate") or {}
+    reference = paired.get("reference") or {}
+    difference = paired.get("regret_difference_vs_reference") or {}
+    deterministic = paired.get("deterministic_selection") or {}
+    reasons: list[str] = []
+
+    if not evaluation.get("improvement_demonstrated"):
+        low = difference.get("ci95_low")
+        high = difference.get("ci95_high")
+        if low == 0 and high == 0:
+            reasons.append(
+                "Paired regret is identical to the reference; no improvement."
+            )
+        elif high is not None and high >= 0:
+            reasons.append(
+                "Paired regret improvement is not statistically credible at 95% "
+                f"(candidate-minus-reference difference CI {low} to {high} "
+                "includes zero)."
+            )
+        else:
+            reasons.append("Paired mean regret did not improve.")
+
+    candidate_delay = candidate.get("mean_policy_total_delay_min")
+    reference_delay = reference.get("mean_policy_total_delay_min")
+    if (
+        candidate_delay is not None
+        and reference_delay not in (None, 0)
+        and candidate_delay > float(reference_delay) * 1.05
+    ):
+        reasons.append(
+            f"Mean measured delay rose from {reference_delay} to "
+            f"{candidate_delay} minutes (more than the 5% materiality threshold)."
+        )
+
+    candidate_score = candidate.get("mean_policy_score")
+    deterministic_score = deterministic.get("mean_score")
+    if (
+        candidate_score is not None
+        and deterministic_score not in (None, 0)
+        and candidate_score > float(deterministic_score) * 1.05
+    ):
+        reasons.append(
+            f"Candidate mean score {candidate_score} is more than 5% above the "
+            f"pipeline's deterministic selection {deterministic_score}."
+        )
+
+    candidate_inference = candidate.get("inference_time_ms_mean")
+    reference_inference = reference.get("inference_time_ms_mean")
+    if (
+        candidate_inference
+        and reference_inference
+        and candidate_inference > float(reference_inference) * 3
+    ):
+        reasons.append(
+            f"Mean inference time rose from {reference_inference} to "
+            f"{candidate_inference} ms."
+        )
+
+    return {
+        "baseline_checkpoint_replaced": False,
+        "recommended": not reasons,
+        "reasons": reasons or ["All promotion checks passed."],
+        "thresholds": {
+            "paired_regret": (
+                "strictly lower than reference, with a 95% bootstrap confidence "
+                "interval that excludes zero"
+            ),
+            "mean_delay": "no more than 5% above reference",
+            "mean_score_vs_deterministic_selection": (
+                "no more than 5% above the pipeline's deterministic selection"
+            ),
+            "mean_inference_ms": "no more than 3x reference",
+        },
+    }
 
 
 def main() -> int:
@@ -913,40 +1105,10 @@ def main() -> int:
         evaluation["reference_artifact_metrics"] = reference_metrics
 
     # Promotion is an engineering decision, never an automatic overwrite.
-    paired = evaluation.get("paired_comparison") or {}
-    cand = paired.get("candidate") or {}
-    ref = paired.get("reference") or {}
-    promotion_reasons: list[str] = []
-    if not evaluation.get("improvement_demonstrated"):
-        promotion_reasons.append("Paired mean regret did not improve.")
-    cand_delay = cand.get("mean_policy_total_delay_min")
-    ref_delay = ref.get("mean_policy_total_delay_min")
-    if (
-        cand_delay is not None
-        and ref_delay not in (None, 0)
-        and cand_delay > float(ref_delay) * 1.05
-    ):
-        promotion_reasons.append(
-            f"Mean measured delay rose from {ref_delay} to {cand_delay} minutes "
-            "(more than the 5% materiality threshold)."
-        )
-    cand_inf = cand.get("inference_time_ms_mean")
-    ref_inf = ref.get("inference_time_ms_mean")
-    if cand_inf and ref_inf and cand_inf > float(ref_inf) * 3:
-        promotion_reasons.append(
-            f"Mean inference time rose from {ref_inf} to {cand_inf} ms."
-        )
-    promotion_recommended = not promotion_reasons
-    evaluation["promotion_assessment"] = {
-        "baseline_checkpoint_replaced": False,
-        "recommended": promotion_recommended,
-        "reasons": promotion_reasons or ["All promotion checks passed."],
-        "thresholds": {
-            "paired_regret": "strictly lower than reference",
-            "mean_delay": "no more than 5% above reference",
-            "mean_inference_ms": "no more than 3x reference",
-        },
-    }
+    assessment = _assess_promotion(evaluation)
+    evaluation["promotion_assessment"] = assessment
+    promotion_recommended = assessment["recommended"]
+    promotion_reasons = assessment["reasons"]
 
     metadata = {
         "trained": True,
@@ -1000,18 +1162,22 @@ def main() -> int:
             "Evaluation uses held-out scenario families, but the held-out set is still "
             "small and synthetic; it is not evidence of real-world generalisation.",
             "Lower scores are better; regret is the comparable metric. Operational decisions remain human.",
-            "This candidate artifact must not replace the baseline checkpoint unless a "
-            "same-state comparison demonstrates lower regret.",
+            "This candidate artifact must not replace the baseline checkpoint unless "
+            "the paired regret improvement is statistically credible and its mean "
+            "score is not materially above the pipeline's deterministic selection.",
         ],
         "promotion": {
             "baseline_checkpoint_replaced": False,
             "recommended": promotion_recommended,
             "reasons": promotion_reasons or ["All promotion checks passed."],
             "rule": (
-                "Replace backend/ml/artifacts/ppo_policy.pt only if paired mean "
-                "regret on identical held-out states is strictly lower, mean "
-                "measured delay does not rise by more than 5%, and inference time "
-                "stays acceptable. Promotion always requires engineering review."
+                "Replace backend/ml/artifacts/ppo_policy.pt only if (1) the 95% "
+                "paired bootstrap interval of the regret difference excludes zero, "
+                "(2) mean measured delay does not rise by more than 5% versus the "
+                "reference, (3) mean score is not more than 5% above the pipeline's "
+                "deterministic selection (the zero-regret ceiling for this "
+                "objective), and (4) inference time stays acceptable. Promotion "
+                "always requires engineering review and never happens automatically."
             ),
         },
     }

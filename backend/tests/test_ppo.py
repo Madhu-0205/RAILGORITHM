@@ -203,3 +203,124 @@ def test_ppo_record_reward_matches_live_reward():
     assert _reward_from_record(records[1], records) == pytest.approx(
         _reward(live[1], live)
     )
+
+
+def test_paired_bootstrap_ci_reports_direction_and_handles_empty():
+    from ml.train_ppo import _paired_bootstrap_ci
+
+    empty = _paired_bootstrap_ci([])
+    assert empty["mean"] is None
+    assert empty["ci95_low"] is None
+    assert empty["ci95_high"] is None
+
+    clear = _paired_bootstrap_ci([-5.0] * 30)
+    assert clear["mean"] == -5.0
+    assert clear["ci95_high"] < 0
+
+    noisy = _paired_bootstrap_ci([-3.0, 4.0] * 15)
+    assert noisy["ci95_low"] < 0 < noisy["ci95_high"]
+
+
+def _promotion_evaluation(
+    *,
+    candidate_regret: float,
+    reference_regret: float,
+    ci_low: float,
+    ci_high: float,
+    candidate_score: float = 300.0,
+    deterministic_score: float = 295.0,
+    candidate_delay: float = 95.0,
+    reference_delay: float = 95.0,
+    candidate_inference: float = 1.0,
+    reference_inference: float = 1.0,
+) -> dict:
+    return {
+        "improvement_demonstrated": ci_high < 0,
+        "paired_comparison": {
+            "candidate": {
+                "mean_regret_vs_best": candidate_regret,
+                "mean_policy_score": candidate_score,
+                "mean_policy_total_delay_min": candidate_delay,
+                "inference_time_ms_mean": candidate_inference,
+            },
+            "reference": {
+                "mean_regret_vs_best": reference_regret,
+                "mean_policy_total_delay_min": reference_delay,
+                "inference_time_ms_mean": reference_inference,
+            },
+            "deterministic_selection": {"mean_score": deterministic_score},
+            "regret_difference_vs_reference": {
+                "mean": candidate_regret - reference_regret,
+                "ci95_low": ci_low,
+                "ci95_high": ci_high,
+            },
+        },
+    }
+
+
+def test_promotion_requires_credible_interval_not_just_lower_mean():
+    from ml.train_ppo import _assess_promotion
+
+    # Mean regret is lower, but the interval includes zero: not credible.
+    flat = _promotion_evaluation(
+        candidate_regret=16.0,
+        reference_regret=17.0,
+        ci_low=-8.0,
+        ci_high=7.5,
+    )
+    assessment = _assess_promotion(flat)
+    assert assessment["recommended"] is False
+    assert any("not statistically credible" in reason for reason in assessment["reasons"])
+
+    # Identical policies are reported as no improvement, not as a zero-width
+    # interval that "includes zero".
+    identical = _promotion_evaluation(
+        candidate_regret=17.0,
+        reference_regret=17.0,
+        ci_low=0.0,
+        ci_high=0.0,
+    )
+    identical_assessment = _assess_promotion(identical)
+    assert identical_assessment["recommended"] is False
+    assert any("identical to the reference" in reason for reason in identical_assessment["reasons"])
+
+    # Same means, interval entirely below zero: credible.
+    credible = _promotion_evaluation(
+        candidate_regret=16.0,
+        reference_regret=17.0,
+        ci_low=-4.0,
+        ci_high=-0.2,
+    )
+    assert _assess_promotion(credible)["recommended"] is True
+
+
+def test_promotion_rejects_candidate_above_deterministic_ceiling():
+    from ml.train_ppo import _assess_promotion
+
+    evaluation = _promotion_evaluation(
+        candidate_regret=0.0,
+        reference_regret=5.0,
+        ci_low=-6.0,
+        ci_high=-4.0,
+        candidate_score=312.0,
+        deterministic_score=295.0,
+    )
+    assessment = _assess_promotion(evaluation)
+    assert assessment["recommended"] is False
+    assert any("deterministic selection" in reason for reason in assessment["reasons"])
+
+
+def test_promotion_rejects_material_delay_regression():
+    from ml.train_ppo import _assess_promotion
+
+    evaluation = _promotion_evaluation(
+        candidate_regret=0.0,
+        reference_regret=5.0,
+        ci_low=-6.0,
+        ci_high=-4.0,
+        candidate_delay=109.0,
+        reference_delay=95.0,
+    )
+    assessment = _assess_promotion(evaluation)
+    assert assessment["recommended"] is False
+    assert any("measured delay rose" in reason for reason in assessment["reasons"])

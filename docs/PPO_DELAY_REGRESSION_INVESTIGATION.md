@@ -213,6 +213,42 @@ Regret is unaffected and remains the promotion metric. New evaluation runs now
 report both `policy_top1_matches_measured_best_pct` (strict id) and
 `policy_top1_score_tied_pct` (tie-aware, the fairer operational comparison).
 
+### 5.2 The regret "improvement" is not statistically credible
+
+A lower mean regret is not by itself evidence of a better policy. The paired
+per-state regret difference (candidate minus baseline, so negative is better)
+was bootstrapped with 5,000 paired resamples:
+
+| Metric | Value |
+|---|---:|
+| Mean difference | −0.258 points |
+| 95% bootstrap interval | **−8.618 to +7.753** |
+| Standard deviation of per-state differences | 39.46 points |
+| Paired states | 89 |
+
+The interval includes zero by a wide margin, so the 2.0.0 "improvement" is
+indistinguishable from noise at 95% confidence. With a per-state standard
+deviation near 39 points, detecting a one-point effect at 95% power would need
+roughly `(1.96 × 39 / 1)² ≈ 5 900` paired states. Promotion now requires the
+interval to exclude zero, not just a lower mean (`_paired_bootstrap_ci`,
+`_assess_promotion` in `backend/ml/train_ppo.py`).
+
+### 5.3 The deterministic pipeline is the ceiling for this objective
+
+`generate_recommendation` sorts eligible candidates by measured `score` and
+selects the minimum, so on these states it has zero regret by construction:
+
+| Selection | Mean score | Mean total delay | Mean residual | Mean regret |
+|---|---:|---:|---:|---:|
+| Pipeline deterministic minimum | **295.011** | 95.13 min | 7.89 | 0.0 |
+| Baseline PPO 1.0.0 | 312.202 | 95.06 min | 10.08 | 17.191 |
+| Candidate 2.0.0 | 311.944 | 109.24 min | 5.03 | 16.933 |
+
+Both PPO checkpoints are about 5.8% above the deterministic ceiling in mean
+score. The promotion gate now fails any candidate whose mean score is more than
+5% above that ceiling, which makes the structural limitation explicit rather
+than implicit.
+
 ---
 
 ## 6. Finding 4 — correcting the reward removes the regression but not the weakness
@@ -251,9 +287,11 @@ Independent-rollout benchmark (44 decisions, `backend/ml/reports/v2_rewardfix_pp
 | Candidate 2.1.0 | 31.82% | 17.182 | **93.64 min** | **10.32** |
 
 The delay regression is gone, but the policy now chooses `DO_NOTHING` on 88 of
-89 paired decisions. It matches the baseline checkpoint's measured outcome and
-does not improve it. The automated promotion assessment correctly reports
-`recommended: false` because paired regret did not improve.
+89 paired decisions. It matches the baseline checkpoint's measured outcome
+exactly, so the paired regret difference is `0.000` with a 95% interval of
+`0.0 to 0.0`. The automated promotion assessment reports `recommended: false`
+for two independent reasons: no credible regret improvement, and a mean score
+312.202 versus the deterministic selection's 295.011 (5.8% above the ceiling).
 
 On the three independent `gen_*` scenarios (24 decisions, independent rollouts),
 the trajectory is driven by the candidate, so the baseline's regret is measured
@@ -315,6 +353,14 @@ PYTHONPATH=backend .venv/bin/python backend/ml/benchmark.py \
 # Reproduce the paired delay/conflict decomposition in this document
 PYTHONPATH=backend .venv/bin/python backend/ml/diagnose_ppo_tradeoff.py \
   --candidate-artifact backend/ml/artifacts/v2_candidate_feedfix
+
+# Reproduce the paired CI, deterministic ceiling and promotion gate
+PYTHONPATH=backend .venv/bin/python backend/ml/evaluate_ppo.py \
+  --artifact backend/ml/artifacts/v2_candidate_feedfix \
+  --output backend/ml/reports/v2_candidate_feedfix_paired.json
+PYTHONPATH=backend .venv/bin/python backend/ml/evaluate_ppo.py \
+  --artifact backend/ml/artifacts/v2_rewardfix \
+  --output backend/ml/reports/v2_rewardfix_paired.json
 ```
 
 `backend/ml/diagnose_ppo_tradeoff.py` is analysis-only: it reads artifacts and
@@ -334,6 +380,17 @@ learned from an imbalanced training distribution.
 remains `backend/ml/artifacts/ppo_policy.pt`
 (SHA-256 `852a515a64334f9647d59283a0392ac435eb5298c5a18a95d8a3ac58d317ee76`).
 
+The machine-checked gate, not a judgement call, produces these decisions:
+
+| Candidate | Regret diff. (95% CI) | Delay | vs. deterministic ceiling | Decision |
+|---|---|---|---:|---|
+| 2.0.0 | −0.258 (−8.618 to +7.753) | 109.24 min (+14.9%) | +5.7% | **Reject** — interval includes zero, delay regression |
+| 2.1.0 | 0.000 (0.0 to 0.0) | 95.06 min | +5.8% | **Reject** — no improvement, above ceiling |
+
+The gate lives in `_assess_promotion`, is covered by regression tests, and
+returns `baseline_checkpoint_replaced: false` unconditionally; replacing the
+checkpoint still requires an explicit engineering act.
+
 **Repository changes made by this investigation:**
 
 - `backend/ml/train_ppo.py`: reward aligned with the measured score; the
@@ -342,6 +399,13 @@ remains `backend/ml/artifacts/ppo_policy.pt`
 - `backend/tests/test_ppo.py`: three reward regression tests.
 - `backend/ml/artifacts/v2_rewardfix/`: diagnostic 2.1.0 artifact and metrics.
 - `backend/ml/reports/v2_rewardfix_ppo.json`: independent benchmark for 2.1.0.
+- `backend/ml/reports/v2_candidate_feedfix_paired.json` and
+  `backend/ml/reports/v2_rewardfix_paired.json`: paired evaluation with the
+  bootstrap interval and deterministic ceiling for each candidate.
+- `backend/ml/evaluate_ppo.py`: read-only paired evaluation of an existing
+  artifact (used to produce the two report files above).
+- `backend/ml/train_ppo.py`: `_paired_bootstrap_ci` and `_assess_promotion`
+  (statistical gate plus deterministic-ceiling check).
 - `backend/ml/diagnose_ppo_tradeoff.py`: reproducible paired decomposition tool.
 - `_summarise_rows` now reports a tie-aware `policy_top1_score_tied_pct`
   alongside the strict exact-id metric, because 39 of 89 states have
@@ -352,11 +416,55 @@ remains `backend/ml/artifacts/ppo_policy.pt`
   `docs/PPO_BASELINE_RECONCILIATION.md`, and
   `docs/REGRESSION_TEST_RESULTS.md`.
 
-**Recommended next step (requires a product decision):** stop treating PPO
-promotion as an operational objective until the ranking target changes. The
-primary recommendation already minimises the measured score. If PPO is to remain
-a research component, it needs (a) a different objective that is not already the
-deterministic argmin (for example a longer-horizon or counterfactual outcome),
-(b) a training set large enough to learn that objective, and (c) a paired
-evaluation against the deterministic selection, not only against the 1.0.0
-checkpoint.
+---
+
+## 10. Decision and recommendations
+
+### 10.1 Decision (recommended and implemented in the gate)
+
+**Retain PPO only as a clearly labelled, non-primary alternative and remove it
+from the promotion path.** The deterministic pipeline remains the
+recommendation of record. This is the only option supported by the evidence:
+
+| Option | Evidence | Verdict |
+|---|---|---|
+| Keep trying to promote PPO on the current objective | Ceiling is the deterministic argmin; baseline has 17.19 regret vs 0.0; 2.0.0 is not credible | Rejected — no achievable headroom |
+| Promote 2.0.0 | Delay +14.9%, CI includes zero, two families regress | Rejected |
+| Promote 2.1.0 | No change vs baseline, 5.8% above ceiling | Rejected |
+| Keep PPO as secondary, labelled research signal | Adds no measured value but preserves PPO/CP-SAT disagreement for humans | **Accepted** |
+| Redesign the objective before any future training | Only path to real headroom, but needs data and a new target | Deferred — see 10.3 |
+
+Concretely: `promotion_assessment.recommended` is `false` for every current
+candidate, the promotion gate is machine-checked, and the human controller
+remains the decision-maker. Any UI surface that shows PPO must label it as a
+non-primary alternative and must not present policy probabilities as
+confidence.
+
+### 10.2 Precision rules now enforced
+
+1. A lower mean regret is not evidence. The 95% paired bootstrap interval must
+   exclude zero (`_paired_bootstrap_ci`).
+2. Mean measured delay must not rise more than 5% versus the reference.
+3. Mean score must not be more than 5% above the deterministic selection, which
+   is the ceiling for this objective.
+4. Mean inference time must not exceed 3× the reference.
+5. Top-1 is reported both strictly and tie-aware; regret remains the promotion
+   metric.
+6. No confidence percentage is emitted; policy probabilities are labelled as
+   sampling scores.
+
+### 10.3 If PPO is to be revisited
+
+Do not add measured score or outcomes as features — that leaks the evaluation
+target. A genuine attempt needs:
+
+- a target the deterministic argmin does not already solve, such as a
+  longer-horizon or counterfactual outcome measured after the action;
+- enough paired states to detect the intended effect (about 5,900 for a
+  one-point effect at the observed 39-point variance), not ~400 transitions;
+- a paired comparison against the deterministic selection, not only against the
+  1.0.0 checkpoint;
+- the same machine-checked gate, with the interval and ceiling reported.
+
+Until those hold, retraining PPO is not a good use of effort and should not block
+the recommendation path.

@@ -116,6 +116,13 @@ candidates tied at the best measured score; counting a score tie as a match give
 6.74 pp, not 16.85 pp. Regret is unaffected and remains the promotion metric.
 New runs report both the strict and tie-aware figures.
 
+The 0.258-point regret gain is **not statistically credible**. Bootstrapping the
+paired per-state regret differences (5,000 resamples) gives a 95% interval of
+**−8.618 to +7.753**, which includes zero. The per-state standard deviation is
+39.46 points, so a one-point effect would need roughly 5,900 paired states to
+detect at 95% confidence. A lower mean alone is no longer accepted as promotion
+evidence; the interval must exclude zero.
+
 The candidate ranks the best measurable candidate more often and roughly halves
 residual conflicts. It also accepts **more raw delay** to get there, because the
 weighted score includes a conflict penalty. That trade-off is material and is not
@@ -185,7 +192,9 @@ The delay regression is gone, but the corrected policy chooses `DO_NOTHING` on
 checkpoint. The independent 44-decision benchmark
 (`backend/ml/reports/v2_rewardfix_ppo.json`) shows the same result:
 `93.64 min` mean delay and `310.432` mean score, identical to the baseline, with
-`31.82%` top-1 versus the baseline's `25.00%`. It is not promoted.
+`31.82%` top-1 versus the baseline's `25.00%`. It is not promoted: the automated
+assessment reports paired regret identical to the reference (CI `0.0 to 0.0`)
+and a mean score `5.8%` above the deterministic ceiling (`295.011`).
 
 This exposes a structural limit: the pipeline's primary deterministic
 recommendation already selects the minimum-score candidate, so a perfect PPO
@@ -215,14 +224,27 @@ investigation document for the implications.
 - **Candidate Storage:** `backend/ml/artifacts/v2_candidate_feedfix/` is preserved with
   full metrics, including the paired comparison and promotion assessment.
 - **Promotion assessment: NOT RECOMMENDED.** Paired regret improved by 0.258
-  points, but mean measured delay rose from 95.06 to 109.24 minutes (+14.9%),
-  above the 5% materiality threshold, and two scenario families regressed. The
-  apparent regret gain was also fragile (43 of 89 states got worse; see the
-  correction in section 4.3) and came from a reward-shaping defect. The
-  automated assessment in `ppo_metrics.json` records the same conclusion.
+  points, but the 95% paired bootstrap interval of that difference is −8.618 to
+  +7.753 (it includes zero), mean measured delay rose from 95.06 to 109.24
+  minutes (+14.9%), above the 5% materiality threshold, mean score is 5.7% above
+  the deterministic ceiling, and two scenario families regressed. The apparent
+  regret gain was also fragile (43 of 89 states got worse; see the correction in
+  section 4.3) and came from a reward-shaping defect. The automated assessment in
+  `ppo_metrics.json` records the same conclusion.
 - **Reward-corrected diagnostic (`v2_rewardfix`, 2.1.0):** not promoted. It
   removes the delay regression but collapses to `DO_NOTHING` and does not
   improve the measured score (section 4.5).
-- **Promotion rule:** a candidate replaces the deployed checkpoint only when
-  paired regret is strictly lower, mean measured delay does not rise by more
-  than 5%, inference time stays acceptable, and an engineer reviews the change.
+- **Decision:** PPO is retained only as a clearly labelled, non-primary
+  alternative and is removed from the promotion path. The pipeline's
+  deterministic score-minimising recommendation is the recommendation of record.
+- **Promotion rule (machine-checked in `_assess_promotion`):** a candidate
+  replaces the deployed checkpoint only when
+  1. the 95% paired bootstrap interval of the regret difference excludes zero,
+  2. mean measured delay does not rise by more than 5% versus the reference,
+  3. mean score is not more than 5% above the deterministic selection (the
+     zero-regret ceiling for this objective),
+  4. mean inference time is not more than 3× the reference, and
+  5. an engineer explicitly reviews and performs the replacement.
+
+  Current candidates fail checks 1 and 3 (2.1.0) or 1–3 (2.0.0). The gate always
+  reports `baseline_checkpoint_replaced: false`; it never overwrites an artifact.

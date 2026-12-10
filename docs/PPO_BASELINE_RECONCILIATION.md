@@ -130,3 +130,14 @@ the training distribution. Correcting the reward removes the delay regression bu
 produces a policy that matches the no-op baseline rather than improving it. See
 `docs/PPO_DELAY_REGRESSION_INVESTIGATION.md` for the full analysis and the new
 diagnostic artifact `backend/ml/artifacts/v2_rewardfix/`.
+
+**Final decision (2026-12-10):** the 0.258-point regret gain is not statistically
+credible either. Its 95% paired bootstrap interval is −8.618 to +7.753 (5,000
+resamples), so it includes zero. Promotion now requires the interval to exclude
+zero and the mean score to stay within 5% of the pipeline's deterministic
+selection, which has zero regret by construction. Both current candidates fail:
+the baseline and 2.0.0 sit about 5.7–5.8% above that ceiling, and 2.1.0 only ties
+the baseline. PPO is therefore retained as a clearly labelled, non-primary
+alternative and removed from the promotion path. The deterministic score-minimising
+recommendation remains the recommendation of record. The machine-checked gate
+lives in `_assess_promotion` in `backend/ml/train_ppo.py`.
